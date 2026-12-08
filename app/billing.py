@@ -71,6 +71,8 @@ class StripeClient:
             raise HTTPException(503, detail={"code":"billing_unavailable","message":"The selected Stripe price is not configured"})
         data = [("mode","subscription"),("line_items[0][price]",price),("line_items[0][quantity]","1"),("success_url",f"{self.settings.website_url.rstrip('/')}/billing/?checkout=success"),("cancel_url",f"{self.settings.website_url.rstrip('/')}/billing/?checkout=cancelled"),("client_reference_id",user_id),("metadata[user_id]",user_id),("metadata[plan]",plan),("metadata[billing_interval]",billing_interval),("subscription_data[metadata][user_id]",user_id),("subscription_data[metadata][plan]",plan),("subscription_data[metadata][billing_interval]",billing_interval)]
         data.append(("customer", customer_id) if customer_id else ("customer_email", email))
+        if plan in {"CREATOR", "STARTER"} and billing_interval == "month":
+            data.append(("allow_promotion_codes", "true"))
         return self._post("/checkout/sessions", data)["url"]
 
     def portal(self, customer_id: str) -> str:

@@ -1,0 +1,83 @@
+---
+const { pricingPage = false } = Astro.props;
+const expiresAt = "2027-01-01T00:00:00Z";
+---
+
+{Date.now() < Date.parse(expiresAt) && (
+  <aside class="christmas-offer" aria-label="Christmas offer" data-christmas-offer data-expires-at={expiresAt} hidden>
+    <div class="container offer-content">
+      <div>
+        <p><strong>Christmas offer</strong> <span>50% off your first 3 months of Creator or Starter</span></p>
+        <p class="offer-terms">Sign up by <time datetime="2026-12-31">31 December 2026</time> and enter <b>XMAS50</b> at checkout. Then Creator renews at $4.99/month and Starter at $9.99/month.</p>
+      </div>
+      <a href={pricingPage ? "#creator" : "/pricing/"}>View plans <span aria-hidden="true">→</span></a>
+    </div>
+  </aside>
+)}
+
+<script>
+  const offer = document.querySelector<HTMLElement>("[data-christmas-offer]");
+  if (offer) {
+    const expiresAt = Date.parse(offer.dataset.expiresAt ?? "");
+    const updateVisibility = () => {
+      offer.hidden = !(Date.now() < expiresAt);
+    };
+    updateVisibility();
+    window.addEventListener("pageshow", updateVisibility);
+    document.addEventListener("visibilitychange", updateVisibility);
+    const remaining = expiresAt - Date.now();
+    if (remaining > 0) window.setTimeout(updateVisibility, remaining);
+  }
+</script>
+
+<style>
+  .christmas-offer {
+    background: #841f2e;
+    color: #fff8e9;
+  }
+  .offer-content {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    padding-block: 12px;
+  }
+  p {
+    margin: 0;
+  }
+  p:first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    font-weight: 650;
+  }
+  strong {
+    color: #ffda92;
+    font-size: .875rem;
+  }
+  .offer-terms {
+    margin-top: 3px;
+    font-size: .875rem;
+  }
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline: 14px;
+    border: 1px solid currentColor;
+    border-radius: 4px;
+    color: inherit;
+    font-weight: 650;
+    text-decoration: none;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
+  a:focus-visible {
+    outline: 2px solid #fff8e9;
+    outline-offset: 3px;
+  }
+</style>

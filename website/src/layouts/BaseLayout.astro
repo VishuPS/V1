@@ -1,6 +1,7 @@
 ---
 import Header from "../components/Header.astro";
 import Footer from "../components/Footer.astro";
+import ChristmasOffer from "../components/ChristmasOffer.astro";
 import "../styles/global.css";
 const {
   title = "BarcodeNest | Barcode Lookup API for Developers",
@@ -14,6 +15,7 @@ const {
   pageType = "website",
 } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
+const showChristmasOffer = Astro.url.pathname === "/" || current === "pricing";
 const socialImage = new URL(image, Astro.site);
 const googleSiteVerification = import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION;
 const bingSiteVerification = import.meta.env.PUBLIC_BING_SITE_VERIFICATION;
@@ -64,7 +66,10 @@ const schemaGraph = structuredData ? [websiteSchema, organizationSchema, structu
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
     <Header current={current} />
-    <main id="main"><slot /></main>
+    <main id="main">
+      {showChristmasOffer && <ChristmasOffer pricingPage={current === "pricing"} />}
+      <slot />
+    </main>
     <Footer />
     <script src="../scripts/platform-analytics.ts"></script>
   </body>
