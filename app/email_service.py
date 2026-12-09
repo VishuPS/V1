@@ -1,12 +1,49 @@
 import logging
+import smtplib
+import ssl
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
+from email.message import EmailMessage
+from email.utils import formatdate
 
 import httpx
 
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
+
+CHRISTMAS_OFFER_START = datetime(2026, 12, 9, tzinfo=timezone.utc)
+CHRISTMAS_OFFER_END = datetime(2027, 1, 1, tzinfo=timezone.utc)
+
+
+def send_christmas_welcome(settings: Settings, user_id: str, email: str) -> None:
+    if not CHRISTMAS_OFFER_START <= datetime.now(timezone.utc) < CHRISTMAS_OFFER_END:
+        return
+    if not settings.support_mail_password:
+        logger.warning("Christmas welcome email unavailable: support mailbox is not configured")
+        return
+
+    url = f"{settings.website_url.rstrip('/')}/pricing/"
+    offer = "Get 50% off your first 3 months of a monthly Creator or Starter subscription."
+    redemption = "Choose a plan and enter XMAS50 at checkout by 31 December 2026."
+    renewal = "After the first 3 months, Creator renews at $4.99/month and Starter at $9.99/month."
+    message = EmailMessage()
+    message["From"] = settings.support_mail_address
+    message["To"] = email
+    message["Subject"] = "Welcome to BarcodeNest — save 50% for 3 months"
+    message["Date"] = formatdate(usegmt=True)
+    message["Message-ID"] = f"<christmas-welcome-2026.{user_id}@barcodenest.com>"
+    message.set_content(f"Welcome to BarcodeNest!\n\n{offer}\n{redemption}\n{renewal}\n\nView plans: {url}")
+    try:
+        with smtplib.SMTP_SSL(
+            "mail.spacemail.com", 465,
+            timeout=10,
+            context=ssl.create_default_context(),
+        ) as smtp:
+            smtp.login(settings.support_mail_address, settings.support_mail_password.get_secret_value())
+            smtp.send_message(message)
+    except (smtplib.SMTPException, OSError) as exc:
+        logger.warning("Christmas welcome email delivery failed: %s", type(exc).__name__)
 
 
 @dataclass(frozen=True, slots=True)
