@@ -307,6 +307,19 @@ def check_connection(settings):
     return {"incoming": True, "outgoing": True, "folders": len(folders)}
 
 
+def save_sent_copy(settings: Settings, message: EmailMessage) -> None:
+    with mailbox(settings) as client:
+        folders = _folders(client)
+        sent = next((folder for folder in folders if "\\Sent" in folder["flags"]), None)
+        if sent is None:
+            sent = next((folder for folder in folders if folder["name"].lower() in ("sent", "sent items", "sent messages")), None)
+        if sent is None:
+            raise mail_error(502, "mail_sent_folder_missing", "The Sent folder could not be found.")
+        status, _ = client.append(_quote(sent["id"]), "(\\Seen)", None, message.as_bytes(policy=policy.SMTP))
+        if status != "OK":
+            raise mail_error(502, "mail_sent_copy_failed", "The Sent-folder copy could not be saved.")
+
+
 def send_message(settings, outgoing, admin_id):
     if not settings.support_mail_password:
         raise mail_error(503, "mail_not_configured", "The support mailbox is not connected.")
@@ -361,13 +374,7 @@ def send_message(settings, outgoing, admin_id):
             result["warning"] = "Some recipients were rejected. Check the recipient addresses before following up."
         _sent[key] = (now, result)
         try:
-            with mailbox(settings) as client:
-                folders = _folders(client)
-                sent = next((f for f in folders if "\\Sent" in f["flags"]), None)
-                if sent is None:
-                    sent = next((f for f in folders if f["name"].lower() in ("sent", "sent items", "sent messages")), None)
-                if sent is None or client.append(_quote(sent["id"]), "(\\Seen)", None, message.as_bytes(policy=policy.SMTP))[0] != "OK":
-                    result["warning"] = "Email sent, but its Sent-folder copy could not be saved. Do not resend."
+            save_sent_copy(settings, message)
         except HTTPException:
             result["warning"] = "Email sent, but its Sent-folder copy could not be saved. Do not resend."
         return result

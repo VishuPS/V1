@@ -7,8 +7,10 @@ from email.message import EmailMessage
 from email.utils import formatdate
 
 import httpx
+from fastapi import HTTPException
 
 from app.config import Settings
+from app.mail_service import save_sent_copy
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,7 @@ def send_christmas_welcome(settings: Settings, user_id: str, email: str) -> None
     message["Date"] = formatdate(usegmt=True)
     message["Message-ID"] = f"<christmas-welcome-2026.{user_id}@barcodenest.com>"
     message.set_content(f"Welcome to BarcodeNest!\n\n{offer}\n{redemption}\n{renewal}\n\nView plans: {url}")
+    accepted = False
     try:
         with smtplib.SMTP_SSL(
             "mail.spacemail.com", 465,
@@ -42,8 +45,15 @@ def send_christmas_welcome(settings: Settings, user_id: str, email: str) -> None
         ) as smtp:
             smtp.login(settings.support_mail_address, settings.support_mail_password.get_secret_value())
             smtp.send_message(message)
+            accepted = True
     except (smtplib.SMTPException, OSError) as exc:
-        logger.warning("Christmas welcome email delivery failed: %s", type(exc).__name__)
+        if not accepted:
+            logger.warning("Christmas welcome email delivery failed: %s", type(exc).__name__)
+            return
+    try:
+        save_sent_copy(settings, message)
+    except HTTPException as exc:
+        logger.warning("Christmas welcome email sent, but Sent-folder filing failed: HTTP %s", exc.status_code)
 
 
 @dataclass(frozen=True, slots=True)
