@@ -1,0 +1,70 @@
+"""Preview or send the new upgrade emails to existing eligible Free accounts."""
+
+import argparse
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import aliased
+
+from app.auth import claim_free_upgrade_notice
+from app.config import get_settings
+from app.db import SessionLocal
+from app.email_service import send_free_upgrade_email
+from app.models import Subscription, User
+
+FREE_LIMIT = 250
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--send", action="store_true", help="Send real customer email")
+    args = parser.parse_args()
+    settings = get_settings()
+    if args.send and not settings.support_mail_password:
+        parser.error("Configure the support mailbox before sending.")
+    newer = aliased(Subscription)
+    latest = ~select(newer.id).where(
+        newer.user_id == Subscription.user_id, newer.created_at > Subscription.created_at,
+    ).exists()
+    with SessionLocal() as session:
+        eligible = session.execute(select(Subscription.id, Subscription.free_credits_used).join(User).where(
+            latest, User.active.is_(True), User.is_admin.is_(False),
+            Subscription.plan_code == "FREE", Subscription.status == "active",
+            (
+                (Subscription.free_credits_used >= FREE_LIMIT) & Subscription.free_limit_notice_at.is_(None)
+            ) | (
+                (Subscription.free_credits_used * 4 > FREE_LIMIT * 3)
+                & (Subscription.free_credits_used < FREE_LIMIT)
+                & Subscription.free_warning_notice_at.is_(None)
+            ),
+        )).all()
+    warnings = sum(used < FREE_LIMIT for _, used in eligible)
+    print(f"Eligible accounts: {warnings} approaching the limit, {len(eligible) - warnings} at the limit.")
+    if not args.send:
+        return
+    with SessionLocal() as session:
+        sent = failures = 0
+        for subscription_id, _ in eligible:
+            subscription = session.scalar(select(Subscription).where(
+                Subscription.id == subscription_id, latest,
+            ))
+            if subscription is None:
+                continue
+            notice = claim_free_upgrade_notice(
+                session, subscription, subscription.free_credits_used, FREE_LIMIT, datetime.now(timezone.utc),
+            )
+            session.commit()
+            if notice is not None:
+                try:
+                    send_free_upgrade_email(settings, notice)
+                    sent += 1
+                except (OSError, RuntimeError) as error:
+                    failures += 1
+                    print(f"Delivery could not be confirmed: {type(error).__name__}.")
+        print(f"Accepted by mail server: {sent}. Unconfirmed: {failures}.")
+        if failures:
+            raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

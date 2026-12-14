@@ -262,6 +262,33 @@ def ensure_free_allowance(session: Session, context: AuthContext) -> None:
         raise _quota_error("FREE", used, 250, None)
 
 
+def claim_free_upgrade_notice(
+    session: Session, subscription: Subscription, used: int, limit: int, now: datetime,
+) -> UsageWarning | UsageLimitReached | None:
+    if used * 4 <= limit * 3:
+        return None
+    email = session.scalar(select(User.email).where(
+        User.id == subscription.user_id, User.active.is_(True),
+    ))
+    if not email:
+        return None
+    exhausted = used >= limit
+    field = Subscription.free_limit_notice_at if exhausted else Subscription.free_warning_notice_at
+    # The warning must not go out if another request has already used the last credit.
+    usage_condition = Subscription.free_credits_used >= limit if exhausted else (
+        (Subscription.free_credits_used < limit) & (Subscription.free_credits_used * 4 > limit * 3)
+    )
+    claimed = session.execute(update(Subscription).where(
+        Subscription.id == subscription.id, Subscription.plan_code == "FREE",
+        Subscription.status == "active", field.is_(None), usage_condition,
+    ).values({field: now}).returning(Subscription.free_credits_used)).scalar_one_or_none()
+    if claimed is None:
+        return None
+    if exhausted:
+        return UsageLimitReached(email=email, plan="FREE", used=claimed, limit=limit, period_end=None)
+    return UsageWarning(email=email, used=claimed, limit=limit, period_end=None)
+
+
 def consume_usage(
     session: Session,
     context: AuthContext,
@@ -308,15 +335,11 @@ def consume_usage(
             raise _quota_error("FREE", record.free_credits_used, quota, None)
         account_used = updated
         if subscription and lookup_units:
-            email = session.scalar(select(User.email).where(User.id == subscription.user_id))
-            if account_used == quota and subscription.usage_limit_email_sent_at is None:
-                subscription.usage_limit_email_sent_at = timestamp
-                if email:
-                    limit_reached = UsageLimitReached(email=email, plan="FREE", used=account_used, limit=quota, period_end=None)
-            elif account_used >= ceil(quota * 0.9) and subscription.usage_warning_sent_at is None:
-                subscription.usage_warning_sent_at = timestamp
-                if email:
-                    warning = UsageWarning(email=email, used=account_used, limit=quota, period_end=None)
+            notice = claim_free_upgrade_notice(session, subscription, account_used, quota, timestamp)
+            if isinstance(notice, UsageLimitReached):
+                limit_reached = notice
+            else:
+                warning = notice
     elif subscription:
         period_end = _aware_utc(subscription.usage_period_end)
         if period_end <= timestamp:

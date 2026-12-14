@@ -4,7 +4,7 @@ import ssl
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import formatdate
+from email.utils import formatdate, make_msgid
 
 import httpx
 from fastapi import HTTPException
@@ -29,13 +29,28 @@ def send_christmas_welcome(settings: Settings, user_id: str, email: str) -> None
     offer = "Get 50% off your first 3 months of a monthly Creator or Starter subscription."
     redemption = "Choose a plan and enter XMAS50 at checkout by 31 December 2026."
     renewal = "After the first 3 months, Creator renews at $4.99/month and Starter at $9.99/month."
+    try:
+        send_support_message(
+            settings, email, "Welcome to BarcodeNest — save 50% for 3 months",
+            f"Welcome to BarcodeNest!\n\n{offer}\n{redemption}\n{renewal}\n\nView plans: {url}",
+            message_id=f"<christmas-welcome-2026.{user_id}@barcodenest.com>",
+        )
+    except (smtplib.SMTPException, OSError) as exc:
+        logger.warning("Christmas welcome email delivery failed: %s", type(exc).__name__)
+
+
+def send_support_message(
+    settings: Settings, email: str, subject: str, body: str, *, message_id: str | None = None,
+) -> None:
+    if not settings.support_mail_password:
+        raise RuntimeError("Support mailbox is not configured")
     message = EmailMessage()
     message["From"] = settings.support_mail_address
     message["To"] = email
-    message["Subject"] = "Welcome to BarcodeNest — save 50% for 3 months"
+    message["Subject"] = subject
     message["Date"] = formatdate(usegmt=True)
-    message["Message-ID"] = f"<christmas-welcome-2026.{user_id}@barcodenest.com>"
-    message.set_content(f"Welcome to BarcodeNest!\n\n{offer}\n{redemption}\n{renewal}\n\nView plans: {url}")
+    message["Message-ID"] = message_id or make_msgid(domain=settings.support_mail_address.split("@")[-1])
+    message.set_content(body)
     accepted = False
     try:
         with smtplib.SMTP_SSL(
@@ -46,14 +61,13 @@ def send_christmas_welcome(settings: Settings, user_id: str, email: str) -> None
             smtp.login(settings.support_mail_address, settings.support_mail_password.get_secret_value())
             smtp.send_message(message)
             accepted = True
-    except (smtplib.SMTPException, OSError) as exc:
+    except (smtplib.SMTPException, OSError):
         if not accepted:
-            logger.warning("Christmas welcome email delivery failed: %s", type(exc).__name__)
-            return
+            raise
     try:
         save_sent_copy(settings, message)
     except HTTPException as exc:
-        logger.warning("Christmas welcome email sent, but Sent-folder filing failed: HTTP %s", exc.status_code)
+        logger.warning("Support email sent, but Sent-folder filing failed: HTTP %s", exc.status_code)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,7 +151,10 @@ def send_usage_warning_safely(settings: Settings, warning: UsageWarning | None) 
     if warning is None:
         return
     try:
-        ResendEmailProvider(settings).send_usage_warning(warning)
+        if warning.period_end is None:
+            send_free_upgrade_email(settings, warning)
+        else:
+            ResendEmailProvider(settings).send_usage_warning(warning)
     except Exception as exc:
         logger.warning("Usage warning email delivery failed: %s", type(exc).__name__)
 
@@ -148,6 +165,37 @@ def send_usage_limit_reached_safely(
     if notice is None:
         return
     try:
-        ResendEmailProvider(settings).send_usage_limit_reached(notice)
+        if notice.plan == "FREE":
+            send_free_upgrade_email(settings, notice)
+        else:
+            ResendEmailProvider(settings).send_usage_limit_reached(notice)
     except Exception as exc:
         logger.warning("Usage limit email delivery failed: %s", type(exc).__name__)
+
+
+def send_free_upgrade_email(settings: Settings, notice: UsageWarning | UsageLimitReached) -> None:
+    if isinstance(notice, UsageLimitReached):
+        subject = "Limit reached - Upgrade to continue using BarcodeNest!"
+        introduction = "You have reached the Free tier limit in BarcodeNest."
+        next_step = "To continue using BarcodeNest, upgrade to Starter or purchase a one-time pack of 500 API calls."
+    else:
+        subject = "You’ve used more than 75% of your BarcodeNest Free credits"
+        introduction = (
+            f"You’ve used {notice.used} of your {notice.limit} Free lookup credits. "
+            f"You have {notice.limit - notice.used} remaining."
+        )
+        next_step = "To keep using BarcodeNest after you reach the limit, upgrade to Starter or purchase a one-time pack of 500 API calls."
+    base = settings.website_url.rstrip("/")
+    offer = ""
+    if CHRISTMAS_OFFER_START <= datetime.now(timezone.utc) < CHRISTMAS_OFFER_END:
+        offer = (
+            "\n\nGet 50% off your first 3 months of monthly Starter with code XMAS50. "
+            "Enter it at checkout by 31 December 2026. Starter then renews at $9.99/month."
+        )
+    send_support_message(
+        settings, notice.email, subject,
+        f"Dear Customer,\n\n{introduction}\n\n{next_step}{offer}\n\n"
+        f"Upgrade to Starter: {base}/billing/?plan=STARTER&interval=month\n"
+        f"Buy a 500-call pack: {base}/billing/?plan=ONE_TIME\n\n"
+        "Please reach out to us if you need any help!\n\nThank you,\nThe BarcodeNest team",
+    )

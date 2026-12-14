@@ -10,7 +10,7 @@ from sqlalchemy import select
 
 from app.billing import StripeClient, payment_link_checkout, process_stripe_event, verified_reference, verify_stripe_event
 from app.config import get_settings
-from app.email_service import ResendEmailProvider, UsageLimitReached, UsageWarning
+from app.email_service import ResendEmailProvider, UsageLimitReached, UsageWarning, send_free_upgrade_email
 from app.models import ApiClient, ApiKey, StripeWebhookEvent, Subscription
 from tests.test_user_auth import create_account, login
 
@@ -40,14 +40,16 @@ def test_plan_limits_block_at_exact_boundary(unauthenticated_client, session_fac
     assert (error["plan"], error["used"], error["limit"]) == (plan.lower(), limit, limit)
 
 
-def test_warning_sent_once_at_ninety_percent(unauthenticated_client, session_factory, monkeypatch):
-    _, key = account(session_factory, "FREE", 250, 224)
+def test_free_warning_sent_once_above_seventy_five_percent(unauthenticated_client, session_factory, monkeypatch):
+    _, key = account(session_factory, "FREE", 250, 186)
     sent: list[UsageWarning] = []
     monkeypatch.setattr("app.api.routes.send_usage_warning_safely", lambda _settings, warning: sent.append(warning) if warning else None)
     assert unauthenticated_client.get("/v1/products/3017620422003", headers={"X-API-Key": key}).status_code == 200
+    assert sent == []
+    assert unauthenticated_client.get("/v1/products/3017620422003", headers={"X-API-Key": key}).status_code == 200
     assert unauthenticated_client.get("/v1/products/3017620422003", headers={"X-API-Key": key}).status_code == 200
     assert len(sent) == 1
-    assert (sent[0].used, sent[0].limit) == (225, 250)
+    assert (sent[0].used, sent[0].limit) == (188, 250)
 
 
 def test_limit_reached_email_sent_once_at_exact_boundary(
@@ -74,11 +76,34 @@ def test_limit_reached_email_sent_once_at_exact_boundary(
     assert (sent[0].plan, sent[0].used, sent[0].limit) == ("FREE", 250, 250)
     with session_factory() as session:
         marker = session.scalar(
-            select(Subscription.usage_limit_email_sent_at).where(
+            select(Subscription.free_limit_notice_at).where(
                 Subscription.user_id == user_id
             )
         )
         assert marker is not None
+
+
+@pytest.mark.parametrize("day,has_promo", [(datetime(2026, 12, 31, 23, 59, tzinfo=timezone.utc), True),
+                                           (datetime(2027, 1, 1, tzinfo=timezone.utc), False)])
+def test_free_upgrade_email_copy_and_offer_cutoff(monkeypatch, day, has_promo):
+    class Clock:
+        @staticmethod
+        def now(tz):
+            return day
+
+    sent = []
+    monkeypatch.setattr("app.email_service.datetime", Clock)
+    monkeypatch.setattr("app.email_service.send_support_message", lambda *args: sent.append(args))
+    send_free_upgrade_email(get_settings(), UsageWarning("free@example.com", 188, 250, None))
+    send_free_upgrade_email(get_settings(), UsageLimitReached("free@example.com", "FREE", 250, 250, None))
+
+    assert "more than 75%" in sent[0][2]
+    assert "62 remaining" in sent[0][3]
+    assert sent[1][2] == "Limit reached - Upgrade to continue using BarcodeNest!"
+    for _, _, _, body in sent:
+        assert ("XMAS50" in body) is has_promo
+        assert "plan=STARTER" in body
+        assert "plan=ONE_TIME" in body
 
 
 def test_limit_reached_email_contains_upgrade_link(monkeypatch):
