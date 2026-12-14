@@ -106,6 +106,33 @@ def test_free_upgrade_email_copy_and_offer_cutoff(monkeypatch, day, has_promo):
         assert "plan=ONE_TIME" in body
 
 
+def test_existing_free_notices_exclude_an_account_already_contacted(session_factory, monkeypatch):
+    from pydantic import SecretStr
+    from app.models import User
+    from app.tools import send_free_upgrade_notices as backfill
+
+    sent = []
+    for email, name, used in (
+        ("already@example.com", "Already Contacted", 250),
+        ("warning@example.com", "Warning", 188),
+        ("limit@example.com", "Limit", 250),
+        ("below@example.com", "Below", 187),
+    ):
+        user_id, _ = create_account(session_factory, email)
+        with session_factory() as session:
+            session.get(User, user_id).display_name = name
+            session.scalar(select(Subscription).where(Subscription.user_id == user_id)).free_credits_used = used
+            session.commit()
+    monkeypatch.setattr(backfill, "SessionLocal", session_factory)
+    monkeypatch.setattr(backfill, "get_settings", lambda: get_settings().model_copy(
+        update={"support_mail_password": SecretStr("fake-password")},
+    ))
+    monkeypatch.setattr(backfill, "send_free_upgrade_email", lambda _, notice: sent.append(notice.email))
+    backfill.run(send=True, exclude_name="Already Contacted")
+    backfill.run(send=True, exclude_name="Already Contacted")
+    assert sorted(sent) == ["limit@example.com", "warning@example.com"]
+
+
 def test_limit_reached_email_contains_upgrade_link(monkeypatch):
     request: dict = {}
 
