@@ -115,6 +115,7 @@ class Settings(BaseSettings):
     refresh_token_days: int = 30
     auth_cookie_secure: bool = False
     registration_enabled: bool = True
+    registration_email_verification_required: bool = False
     free_tier_ip_limit_enabled: bool = False
     website_url: str = "http://localhost:3000"
     google_oauth_client_id: str | None = None

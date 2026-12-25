@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app.config import Settings, get_settings
-from app.models import ApiClient, ApiKey, AuthSession, Subscription, User
+from app.models import ApiClient, ApiKey, AuthSession, RegistrationRequest, Subscription, User
 from app.registration import create_registration, registration_network_hash, network_limit_exempt, NETWORK_LIMIT_EXEMPT_DOMAINS
 from app.schemas import RegistrationCreate
 from fastapi import HTTPException
@@ -76,6 +76,57 @@ def test_registration_can_be_disabled(unauthenticated_client, monkeypatch):
     monkeypatch.setattr(get_settings(), "registration_enabled", False)
     response = unauthenticated_client.post("/v1/auth/register", json=PAYLOAD)
     assert response.status_code == 503
+
+
+def test_email_registration_issues_key_only_after_verification(
+    unauthenticated_client, session_factory, monkeypatch,
+):
+    sent = []
+    monkeypatch.setattr(get_settings(), "registration_email_verification_required", True)
+    monkeypatch.setattr(
+        "app.registration.send_registration_verification",
+        lambda settings, email, token: sent.append((email, token)),
+    )
+    pending = unauthenticated_client.post("/v1/auth/register", json=PAYLOAD)
+    assert pending.status_code == 202
+    assert pending.json() == {"verification_required": True}
+    assert "set-cookie" not in pending.headers
+    assert unauthenticated_client.post("/v1/auth/register", json=PAYLOAD).status_code == 202
+    assert len(sent) == 1
+    email, token = sent[0]
+    with session_factory() as session:
+        assert session.scalar(select(User)) is None
+        assert session.scalar(select(ApiKey)) is None
+        request = session.scalar(select(RegistrationRequest))
+        assert request.email == email
+        assert request.token_hash != token
+    path = "/v1/auth/register/verify"
+    assert unauthenticated_client.post(path, json={"token": token, "password": "incorrect password"}).status_code == 400
+    response = unauthenticated_client.post(path, json={"token": token, "password": PAYLOAD["password"]})
+    assert response.status_code == 201
+    assert "HttpOnly" in response.headers["set-cookie"]
+    lookup = unauthenticated_client.get(
+        "/v1/products/3017620422003", headers={"X-API-Key": response.json()["api_key"]},
+    )
+    assert lookup.status_code == 200
+    assert unauthenticated_client.post(path, json={"token": token, "password": PAYLOAD["password"]}).status_code == 400
+    with session_factory() as session:
+        assert session.scalar(select(User)).email_verified_at is not None
+        assert session.scalar(select(RegistrationRequest)).password_hash is None
+
+
+def test_verification_email_failure_does_not_create_account(
+    unauthenticated_client, session_factory, monkeypatch,
+):
+    monkeypatch.setattr(get_settings(), "registration_email_verification_required", True)
+    monkeypatch.setattr(get_settings(), "support_mail_password", None)
+    response = unauthenticated_client.post("/v1/auth/register", json=PAYLOAD)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "verification_email_unavailable"
+    with session_factory() as session:
+        assert session.scalar(select(RegistrationRequest)) is None
+        assert session.scalar(select(User)) is None
+        assert session.scalar(select(ApiKey)) is None
 
 
 def test_free_tier_network_claim_allows_three_and_blocks_fourth(session_factory):

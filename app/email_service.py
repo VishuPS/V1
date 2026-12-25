@@ -18,6 +18,36 @@ CHRISTMAS_OFFER_START = datetime(2026, 12, 9, tzinfo=timezone.utc)
 CHRISTMAS_OFFER_END = datetime(2027, 1, 1, tzinfo=timezone.utc)
 
 
+def send_registration_verification(settings: Settings, email: str, token: str) -> None:
+    if not settings.support_mail_password:
+        raise HTTPException(503, detail={
+            "code": "verification_email_unavailable",
+            "message": "Verification email is temporarily unavailable.",
+        })
+    message = EmailMessage()
+    message["From"] = settings.support_mail_address
+    message["To"] = email
+    message["Subject"] = "Verify your BarcodeNest email"
+    url = f"{settings.website_url.rstrip('/')}/verify-email/#token={token}"
+    message.set_content(
+        f"Confirm your BarcodeNest signup within 30 minutes:\n\n{url}\n\n"
+        "You will need the password you entered when signing up. "
+        "If you did not request this, you can ignore this message."
+    )
+    try:
+        with smtplib.SMTP_SSL(
+            "mail.spacemail.com", 465, timeout=10, context=ssl.create_default_context()
+        ) as smtp:
+            smtp.login(settings.support_mail_address, settings.support_mail_password.get_secret_value())
+            smtp.send_message(message)
+    except (smtplib.SMTPException, OSError) as exc:
+        logger.warning("Registration verification email failed: %s", type(exc).__name__)
+        raise HTTPException(503, detail={
+            "code": "verification_email_unavailable",
+            "message": "Verification email is temporarily unavailable.",
+        }) from exc
+
+
 def send_christmas_welcome(settings: Settings, user_id: str, email: str) -> None:
     if not CHRISTMAS_OFFER_START <= datetime.now(timezone.utc) < CHRISTMAS_OFFER_END:
         return

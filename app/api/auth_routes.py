@@ -18,7 +18,7 @@ from app.oauth import (
     authenticate_oauth_identity, create_oauth_request, fetch_provider_identity,
     validate_oauth_state,
 )
-from app.registration import create_registration
+from app.registration import begin_email_registration, confirm_email_registration, create_registration
 from app.schemas import (
     ApiKeyCreate,
     ApiKeyCreated,
@@ -26,7 +26,9 @@ from app.schemas import (
     LoginRequest,
     MeResponse,
     RefreshRequest,
+    RegistrationConfirm,
     RegistrationCreate,
+    RegistrationPending,
     RegistrationVerified,
     SubscriptionSummary,
     TokenResponse,
@@ -126,15 +128,39 @@ async def oauth_callback(
     return response
 
 
-@router.post("/auth/register", response_model=RegistrationVerified, status_code=201)
+@router.post(
+    "/auth/register", response_model=RegistrationVerified | RegistrationPending,
+    status_code=201, responses={202: {"model": RegistrationPending}},
+)
 def register_account(
     payload: RegistrationCreate, request: Request, response: Response,
     session: DbSession, settings: SettingsDep, background_tasks: BackgroundTasks,
-) -> RegistrationVerified:
+) -> RegistrationVerified | RegistrationPending:
     ensure_allowed_origin(request, settings)
+    if settings.registration_email_verification_required:
+        begin_email_registration(
+            session, payload, settings, registration_ip=request.client.host if request.client else None,
+        )
+        response.status_code = 202
+        return RegistrationPending()
     user, registration = create_registration(
         session, payload, settings,
         registration_ip=request.client.host if request.client else None,
+    )
+    tokens = issue_session_tokens(session, user, settings)
+    set_auth_cookies(response, tokens, settings)
+    background_tasks.add_task(send_christmas_welcome, settings, user.id, user.email)
+    return registration
+
+
+@router.post("/auth/register/verify", response_model=RegistrationVerified, status_code=201)
+def verify_registration(
+    payload: RegistrationConfirm, request: Request, response: Response,
+    session: DbSession, settings: SettingsDep, background_tasks: BackgroundTasks,
+) -> RegistrationVerified:
+    ensure_allowed_origin(request, settings)
+    user, registration = confirm_email_registration(
+        session, payload, settings, registration_ip=request.client.host if request.client else None,
     )
     tokens = issue_session_tokens(session, user, settings)
     set_auth_cookies(response, tokens, settings)

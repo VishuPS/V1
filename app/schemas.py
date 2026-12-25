@@ -79,6 +79,15 @@ class RegistrationCreate(BaseModel):
         return cleaned
 
 
+class RegistrationPending(BaseModel):
+    verification_required: bool = True
+
+
+class RegistrationConfirm(BaseModel):
+    token: str = Field(min_length=43, max_length=43, pattern=r"^[A-Za-z0-9_-]+$")
+    password: str = Field(min_length=12, max_length=128)
+
+
 class RegistrationVerified(BaseModel):
     email: str
     plan: str

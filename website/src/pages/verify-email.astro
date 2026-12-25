@@ -1,0 +1,54 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+<BaseLayout title="Verify your email - BarcodeNest" description="Confirm your email to activate your BarcodeNest account." noindex={true}>
+  <section class="auth-page"><div class="auth-shell">
+    <h1>Verify your email</h1>
+    <p>Enter the password you chose when signing up.</p>
+    <form id="verify-email-form" class="registration-form auth-form" hidden>
+      <div class="field">
+        <label for="verification-password">Password</label>
+        <input id="verification-password" type="password" name="password" autocomplete="current-password" required minlength="12" maxlength="128">
+      </div>
+      <button class="button" type="submit">Verify and create account</button>
+    </form>
+    <p id="verification-status" class="form-status" role="status" aria-live="polite"></p>
+    <p class="auth-switch"><a href="/register/">Request a new link</a> · <a href="/login/">Sign in</a></p>
+  </div></section>
+  <script>
+    import { API } from "../scripts/auth-context";
+
+    const form = document.querySelector<HTMLFormElement>("#verify-email-form")!;
+    const status = document.querySelector<HTMLElement>("#verification-status")!;
+    const button = form.querySelector<HTMLButtonElement>("button")!;
+    const token = new URLSearchParams(location.hash.slice(1)).get("token");
+    if (location.hash) history.replaceState(null, "", location.pathname);
+    if (token) form.hidden = false;
+    else status.textContent = "Open the verification link in your email, or request a new link.";
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!token || !form.reportValidity()) return;
+      button.disabled = true;
+      status.textContent = "Verifying your email…";
+      try {
+        const response = await fetch(`${API}/auth/register/verify`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token, password: new FormData(form).get("password") }),
+        });
+        const body = await response.json();
+        if (!response.ok || !body.api_key) {
+          throw new Error(body?.error?.message || "Email verification is temporarily unavailable.");
+        }
+        sessionStorage.setItem("barcodenest_new_api_key", body.api_key);
+        location.assign("/onboarding/");
+      } catch (error) {
+        status.className = "form-status error";
+        status.textContent = error instanceof Error ? error.message : "Email verification failed.";
+        button.disabled = false;
+      }
+    });
+  </script>
+</BaseLayout>
