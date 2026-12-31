@@ -13,15 +13,24 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </section>
     <div id="missing-key" class="onboarding-notice" hidden><p>This key is no longer available in this browser session. You can create a new one from your account.</p><a class="button button-secondary" href="/api-keys/">Open API keys</a></div>
     <section class="first-request" aria-labelledby="request-heading">
-      <div><span class="step-number">01</span><h2 id="request-heading">Try your first request</h2><p>Replace the placeholder below with the key you just copied.</p></div>
+      <div><h2 id="request-heading">Try your first request</h2><p>Run a sample with your new key, or try your own barcode. Each product match uses one Free credit.</p></div>
       <div class="key-result request-example"><div class="code-toolbar"><span>Terminal</span><button id="copy-request" class="copy-button" type="button">Copy request</button></div><pre><code id="request-code">curl https://api.barcodenest.com/v1/products/3017620422003 \
   -H "X-API-Key: YOUR_API_KEY"</code></pre></div>
+      <form id="first-lookup" hidden>
+        <label for="first-barcode">Barcode</label>
+        <input id="first-barcode" value="3017620422003" required inputmode="numeric" pattern="[0-9]{8,14}" maxlength="14" spellcheck="false" />
+        <button id="run-first-lookup" class="button button-signal" type="submit">Run it</button>
+      </form>
+      <p id="first-lookup-status" role="status"></p>
+      <pre class="first-lookup-json" hidden tabindex="0"><code id="first-lookup-json"></code></pre>
     </section>
     <div class="onboarding-actions"><a class="button" href="/docs/">View API documentation</a><a class="button button-secondary" href="/dashboard/">Go to your dashboard</a></div>
   </div></section>
   <script>
     import { pendingToolDestination } from "../scripts/tool-intent";
     import { pendingPlanDestination } from "../scripts/plan-intent";
+    import { API } from "../scripts/auth-context";
+    import { showLookupResponse } from "../scripts/lookup-response";
     const billingDestination = pendingPlanDestination();
     const toolDestination = pendingToolDestination();
     if (billingDestination) {
@@ -30,16 +39,30 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     } else if (toolDestination) {
       const action = document.querySelector<HTMLAnchorElement>('.onboarding-actions a[href="/docs/"]');
       if (action) { action.href = toolDestination; action.textContent = "Continue to your barcode tool"; }
-      document.querySelector<HTMLElement>(".first-request")!.hidden = true;
     }
     const key = sessionStorage.getItem("barcodenest_new_api_key");
     const keyNode = document.querySelector<HTMLElement>("#api-key");
     const keyPanel = document.querySelector<HTMLElement>("#onboarding-key");
     const missing = document.querySelector<HTMLElement>("#missing-key");
-    const requestNode = document.querySelector<HTMLElement>("#request-code");
+    const requestNode = document.getElementById("request-code")!;
+    const form = document.querySelector<HTMLFormElement>("#first-lookup")!;
+    const barcode = document.querySelector<HTMLInputElement>("#first-barcode")!;
+    const run = document.querySelector<HTMLButtonElement>("#run-first-lookup")!;
+    const status = document.getElementById("first-lookup-status")!;
+    const output = document.getElementById("first-lookup-json")!;
+    const lookupUrl = () => API + "/products/" + encodeURIComponent(barcode.value.trim());
     if (key && keyNode) {
       keyNode.textContent = key;
-      if (requestNode) requestNode.textContent = `curl https://api.barcodenest.com/v1/products/3017620422003 \\\n  -H "X-API-Key: ${key}"`;
+      form.hidden = false;
+      const updateRequest = () => {
+        requestNode.textContent = `curl "${lookupUrl()}" -H "X-API-Key: ${key}"`;
+      };
+      updateRequest();
+      barcode.addEventListener("input", updateRequest);
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        if (!run.disabled) void showLookupResponse(lookupUrl(), run, status, output, key);
+      });
     } else {
       if (keyPanel) keyPanel.hidden = true;
       if (missing) missing.hidden = false;
@@ -48,4 +71,10 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     document.querySelector<HTMLButtonElement>("#copy-key")?.addEventListener("click", (event) => copy(key, event.currentTarget as HTMLButtonElement));
     document.querySelector<HTMLButtonElement>("#copy-request")?.addEventListener("click", (event) => copy(requestNode?.textContent, event.currentTarget as HTMLButtonElement));
   </script>
+  <style>
+    #first-lookup:not([hidden]) { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; margin-top: 1rem; }
+    #first-barcode { min-width: 0; padding: .6rem; font: inherit; }
+    #first-lookup-status:empty { display: none; }
+    .first-lookup-json { max-height: 24rem; overflow: auto; padding: 1rem; background: var(--paper-2); }
+  </style>
 </BaseLayout>

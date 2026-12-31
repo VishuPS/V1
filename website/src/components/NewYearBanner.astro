@@ -1,0 +1,28 @@
+---
+const expiresAt = "2027-01-15T00:00:00Z";
+---
+
+{Date.now() < Date.parse(expiresAt) && (
+  <aside class="new-year-banner" aria-label="New Year's greeting" data-new-year-banner data-expires-at={expiresAt} hidden>
+    <p class="container">Happy New Year! <span>Happy coding from BarcodeNest.</span></p>
+  </aside>
+)}
+
+<script>
+  const banner = document.querySelector<HTMLElement>("[data-new-year-banner]");
+  if (banner) {
+    const expiresAt = Date.parse(banner.dataset.expiresAt ?? "");
+    const updateVisibility = () => { banner.hidden = Date.now() >= expiresAt; };
+    updateVisibility();
+    window.addEventListener("pageshow", updateVisibility);
+    document.addEventListener("visibilitychange", updateVisibility);
+    const remaining = expiresAt - Date.now();
+    if (remaining > 0) window.setTimeout(updateVisibility, remaining);
+  }
+</script>
+
+<style>
+  .new-year-banner { color: #f5f4ed; background: #193a33; }
+  p { margin-block: 0; padding-block: .65rem; font-weight: 700; text-align: center; }
+  span { font-weight: 400; }
+</style>

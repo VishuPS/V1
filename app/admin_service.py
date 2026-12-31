@@ -12,6 +12,7 @@ from app.admin_schemas import (
     AdminActivity,
     AdminApiKey,
     AdminDashboardSummary,
+    LookupActivationWeek,
     LookupAnalyticsSummary,
     LookupMissItem,
     LookupMissList,
@@ -42,6 +43,19 @@ from app.models import (
     SkuAllocation,
     LabelTemplate,
 )
+
+
+def lookup_activation_weeks(session: Session, *, weeks: int) -> list[LookupActivationWeek]:
+    now = datetime.now(timezone.utc)
+    monday = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    starts = [monday - timedelta(weeks=offset) for offset in range(weeks)]
+    activated = User.first_successful_lookup_at
+    counts = session.execute(select(*[
+        func.count().filter(activated >= start, activated < start + timedelta(weeks=1))
+        for start in starts
+    ]).where(activated >= starts[-1], activated <= now)).one()
+    return [LookupActivationWeek(week_start=start.date(), activated_accounts=count)
+            for start, count in zip(starts, counts)]
 
 
 def lookup_analytics_summary(session: Session, *, days: int) -> LookupAnalyticsSummary:

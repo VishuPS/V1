@@ -1,0 +1,50 @@
+---
+// Selected markets confirmed in production product-country tags on 31 December 2026.
+const markets = [
+  { country: "United States", latitude: 39, longitude: -98 },
+  { country: "Brazil", latitude: -10, longitude: -52 },
+  { country: "United Kingdom", latitude: 54, longitude: -2 },
+  { country: "South Africa", latitude: -29, longitude: 25 },
+  { country: "Saudi Arabia", latitude: 24, longitude: 45 },
+  { country: "India", latitude: 22, longitude: 79 },
+  { country: "Japan", latitude: 37, longitude: 138 },
+  { country: "Australia", latitude: -25, longitude: 134 },
+];
+---
+
+<section class="section" aria-labelledby="product-coverage-title">
+  <div class="container">
+    <figure class="coverage-map">
+      <figcaption class="coverage-copy">
+        <h2 id="product-coverage-title">Product coverage worldwide</h2>
+        <p>These are selected markets represented in the BarcodeNest product index. Coverage varies by product and country.</p>
+        <ul aria-label="Selected markets">
+          {markets.map(({ country }) => <li>{country}</li>)}
+        </ul>
+        <a href="/data/">Explore data coverage <span aria-hidden="true">→</span></a>
+      </figcaption>
+      <div class="coverage-graphic" aria-hidden="true">
+        <img src="/product-coverage-world.webp" alt="" width="1440" height="640" loading="lazy" decoding="async" />
+        {markets.map(({ country, latitude, longitude }) => (
+          <span class="coverage-pin" title={country} style={{
+            left: `${(longitude + 180) / 3.6}%`,
+            top: `${(85 - latitude) / 1.6}%`,
+          }}></span>
+        ))}
+      </div>
+    </figure>
+  </div>
+</section>
+
+<style>
+  .coverage-map { margin: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; }
+  .coverage-copy { padding: clamp(1.25rem, 4vw, 2.5rem); background: var(--white); }
+  .coverage-copy h2 { margin: 0; }
+  .coverage-copy p { margin-block: .6rem 1rem; }
+  .coverage-copy ul { display: flex; flex-wrap: wrap; gap: .45rem .75rem; list-style: none; padding: 0; margin: 0 0 1rem; }
+  .coverage-copy li { border: 1px solid var(--line); border-radius: 4px; padding: .2rem .5rem; font-size: .9rem; }
+  .coverage-copy a { font-weight: 650; text-decoration: underline; }
+  .coverage-graphic { position: relative; }
+  .coverage-graphic img { display: block; width: 100%; height: auto; }
+  .coverage-pin { position: absolute; width: clamp(8px, 1.2vw, 13px); aspect-ratio: 1; background: #18654f; border: 2px solid #fff; border-radius: 50%; transform: translate(-50%, -50%); }
+</style>

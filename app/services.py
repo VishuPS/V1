@@ -39,6 +39,7 @@ def _result_from_mapped(raw: str, mapped: MappedSourceProduct) -> LookupResult:
 def resolve_product(
     session: Session, raw_barcode: str, *, settings: Settings | None = None,
     fallback_resolver: FallbackResolver | None = None,
+    allow_fallback: bool = True,
 ) -> LookupResolution:
     started = time.perf_counter()
     try:
@@ -60,7 +61,7 @@ def resolve_product(
             ), local_found=True, local_lookup_ms=local_ms,
         )
     active_settings = settings or get_settings()
-    if not active_settings.fallback_lookups_enabled:
+    if not allow_fallback or not active_settings.fallback_lookups_enabled:
         return LookupResolution(
             LookupResult(barcode=barcode.value, barcode_type=barcode.barcode_type,
                          canonical_gtin=barcode.gtin14, valid=True, found=False),

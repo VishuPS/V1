@@ -2,7 +2,8 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import inspect, select
 
-from app.models import ApiKey, LookupAnalytics, Product
+from app.config import get_settings
+from app.models import ApiKey, LookupAnalytics, MonthlyUsage, Product, User
 from tests.test_admin import auth_headers, create_user
 
 
@@ -106,6 +107,7 @@ def test_current_unresolved_count_drops_when_a_missed_product_is_added(
 def test_analytics_routes_are_admin_only(unauthenticated_client, session_factory):
     create_user(session_factory, email="member-analytics@example.com", name="Member")
     assert unauthenticated_client.get("/v1/admin/analytics/lookups").status_code == 401
+    assert unauthenticated_client.get("/v1/admin/analytics/lookup-activations").status_code == 401
     headers = auth_headers(unauthenticated_client, "member-analytics@example.com")
     assert unauthenticated_client.get(
         "/v1/admin/analytics/lookups", headers=headers
@@ -113,6 +115,76 @@ def test_analytics_routes_are_admin_only(unauthenticated_client, session_factory
     assert unauthenticated_client.get(
         "/v1/admin/analytics/misses", headers=headers
     ).status_code == 403
+    assert unauthenticated_client.get(
+        "/v1/admin/analytics/lookup-activations", headers=headers
+    ).status_code == 403
+
+
+def test_homepage_demo_is_local_rate_limited_and_unmetered(
+    unauthenticated_client, session_factory, monkeypatch,
+):
+    def reject_fallback(*args, **kwargs):
+        raise AssertionError("The public demo must use the local database")
+
+    monkeypatch.setattr(get_settings(), "fallback_lookups_enabled", True)
+    monkeypatch.setattr("app.services.FallbackResolver", reject_fallback)
+    demo = "/v1/public/demo/products/"
+    assert unauthenticated_client.get(demo + "3017620422003", headers={"Origin": "https://other.example"}).status_code == 403
+    match = unauthenticated_client.get(demo + "3017620422003", headers={"Origin": "http://localhost:3000"})
+    assert match.status_code == 200
+    assert match.headers["access-control-allow-origin"] == "http://localhost:3000"
+    assert match.json()["product"]["name"] == "Nutella"
+    miss = unauthenticated_client.get(demo + "4006381333931")
+    assert miss.status_code == 404
+    assert miss.json()["error"]["code"] == "product_not_found"
+    assert unauthenticated_client.get(demo + "invalid").status_code == 400
+    assert unauthenticated_client.get(demo + "3017620422003").status_code == 429
+    with session_factory() as session:
+        assert session.scalar(select(LookupAnalytics)) is None
+        assert session.scalar(select(MonthlyUsage)) is None
+
+
+def test_weekly_lookup_activations_count_accounts_once(
+    unauthenticated_client, session_factory, monkeypatch,
+):
+    monkeypatch.setattr(get_settings(), "registration_email_verification_required", False)
+    signup = unauthenticated_client.post("/v1/auth/register", json={
+        "email": "new-lookup@example.com",
+        "name": "Lookup Test",
+        "password": "a fixture passphrase",
+    })
+    assert signup.status_code == 201
+    key = {"X-API-Key": signup.json()["api_key"]}
+    assert unauthenticated_client.get("/v1/products/4006381333931", headers=key).status_code == 404
+    with session_factory() as session:
+        assert session.scalar(select(User.first_successful_lookup_at)) is None
+
+    match = unauthenticated_client.post("/v1/products/batch", headers=key, json={
+        "barcodes": ["3017620422003", "012345678905"],
+    })
+    assert match.status_code == 200
+    assert all(result["found"] for result in match.json()["results"])
+    with session_factory() as session:
+        first_lookup_at = session.scalar(select(User.first_successful_lookup_at))
+        assert first_lookup_at is not None
+    assert unauthenticated_client.get("/v1/products/3017620422003", headers=key).status_code == 200
+
+    admin_id = create_user(
+        session_factory, email="activation-admin@example.com", name="Admin", is_admin=True,
+    )
+    with session_factory() as session:
+        assert session.scalar(select(User.first_successful_lookup_at).where(User.email == "new-lookup@example.com")) == first_lookup_at
+        session.get(User, admin_id).first_successful_lookup_at = first_lookup_at - timedelta(days=7)
+        session.commit()
+    headers = auth_headers(unauthenticated_client, "activation-admin@example.com")
+    response = unauthenticated_client.get("/v1/admin/analytics/lookup-activations?weeks=3", headers=headers)
+    assert response.status_code == 200
+    monday = first_lookup_at.date() - timedelta(days=first_lookup_at.weekday())
+    assert response.json() == [
+        {"week_start": monday.isoformat(), "activated_accounts": 1},
+        {"week_start": (monday - timedelta(days=7)).isoformat(), "activated_accounts": 1},
+        {"week_start": (monday - timedelta(days=14)).isoformat(), "activated_accounts": 0},
+    ]
 
 
 def test_analytics_schema_omits_network_and_credential_data(session_factory):

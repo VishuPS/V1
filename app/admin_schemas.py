@@ -25,6 +25,11 @@ class AdminDashboardSummary(BaseModel):
     subscriptions_connected: bool = False
 
 
+class LookupActivationWeek(BaseModel):
+    week_start: date
+    activated_accounts: int
+
+
 class LookupAnalyticsSummary(BaseModel):
     period_days: int
     valid_lookups: int

@@ -1,16 +1,17 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.barcodes import BarcodeError, parse_barcode
-from app.auth import AuthContext, authenticate_api_key, consume_usage, ensure_free_allowance, usage_headers
+from app.auth import AuthContext, authenticate_api_key, consume_usage, ensure_free_allowance, rate_limiter, usage_headers
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.schemas import BatchRequest, BatchResponse, ErrorResponse, LookupResult
 from app.services import resolve_product
 from app.email_service import send_usage_limit_reached_safely, send_usage_warning_safely
 from app.lookup_analytics import LookupOutcome, record_lookup_outcomes_safely
+from app.user_auth import ensure_allowed_origin
 
 router = APIRouter()
 DbSession = Annotated[Session, Depends(get_db)]
@@ -27,6 +28,28 @@ def api_error(status_code: int, code: str, message: str) -> HTTPException:
 @router.get("/health", tags=["system"])
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.get("/v1/public/demo/products/{barcode}", response_model=LookupResult, tags=["products"])
+def demo_product(
+    barcode: str,
+    request: Request,
+    response: Response,
+    session: DbSession,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> LookupResult:
+    """Serve a few local lookups without an account or provider calls."""
+    ensure_allowed_origin(request, settings)
+    address = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"public-demo:{address}", 3)
+    rate_limiter.check("public-demo:global", 120)
+    result = resolve_product(session, barcode, settings=settings, allow_fallback=False).result
+    if not result.valid:
+        raise api_error(400, "invalid_barcode", result.error or "Invalid barcode")
+    if not result.found:
+        raise api_error(404, "product_not_found", "The barcode is valid, but no product was found")
+    response.headers["Cache-Control"] = "no-store"
+    return result
 
 
 @router.get(
@@ -79,6 +102,8 @@ def get_product(
         error.headers = headers
         raise error
     session.rollback()
+    if auth.client.plan == "FREE":
+        usage = consume_usage(session, auth, 1)
     record_lookup_outcomes_safely(
         session,
         auth,
@@ -88,8 +113,6 @@ def get_product(
         endpoint_type="single",
         retention_days=settings.lookup_analytics_retention_days,
     )
-    if auth.client.plan == "FREE":
-        usage = consume_usage(session, auth, 1)
     for header, value in usage_headers(auth, usage).items():
         response.headers[header] = value
     background_tasks.add_task(send_usage_warning_safely, settings, usage.warning)
@@ -137,6 +160,9 @@ def batch_products(
         if result.valid and result.canonical_gtin and result.barcode_type
     ]
     session.rollback()
+    if auth.client.plan == "FREE":
+        units = sum(result.found for result in results)
+        usage = consume_usage(session, auth, units)
     record_lookup_outcomes_safely(
         session,
         auth,
@@ -144,9 +170,6 @@ def batch_products(
         endpoint_type="batch",
         retention_days=settings.lookup_analytics_retention_days,
     )
-    if auth.client.plan == "FREE":
-        units = sum(result.found for result in results)
-        usage = consume_usage(session, auth, units)
     for header, value in usage_headers(auth, usage).items():
         response.headers[header] = value
     background_tasks.add_task(send_usage_warning_safely, settings, usage.warning)

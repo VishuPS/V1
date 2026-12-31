@@ -12,12 +12,14 @@ from app.admin_schemas import (
     AdminRoleUpdate,
     AdminUserDetails,
     AdminUserList,
+    LookupActivationWeek,
     LookupAnalyticsSummary,
     LookupMissList,
 )
 from app.admin_service import (
     dashboard_summary,
     list_users,
+    lookup_activation_weeks,
     lookup_analytics_summary,
     lookup_misses,
     regenerate_user_key,
@@ -57,6 +59,15 @@ def misses(
     limit: Annotated[int, Query(ge=1, le=100)] = 25,
 ) -> LookupMissList:
     return lookup_misses(session, days=days, limit=limit)
+
+
+@router.get("/analytics/lookup-activations", response_model=list[LookupActivationWeek])
+def lookup_activations(
+    _: AdminContext,
+    session: DbSession,
+    weeks: Annotated[int, Query(ge=1, le=52)] = 8,
+) -> list[LookupActivationWeek]:
+    return lookup_activation_weeks(session, weeks=weeks)
 
 
 @router.get("/users", response_model=AdminUserList)

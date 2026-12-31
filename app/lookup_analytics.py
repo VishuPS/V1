@@ -3,11 +3,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from sqlalchemy import delete
+from sqlalchemy import delete, or_, update
 from sqlalchemy.orm import Session
 
 from app.auth import AuthContext
-from app.models import LookupAnalytics
+from app.models import LookupAnalytics, User
 
 
 logger = logging.getLogger(__name__)
@@ -40,6 +40,7 @@ def record_lookup_outcomes_safely(
     request_id = str(uuid4())
     bind = source_session.get_bind()
     try:
+        owner_id = context.api_key.owner_user_id or context.client.owner_user_id
         with Session(bind=bind, expire_on_commit=False) as analytics_session:
             analytics_session.execute(
                 delete(LookupAnalytics).where(
@@ -50,7 +51,7 @@ def record_lookup_outcomes_safely(
                 LookupAnalytics(
                     request_id=request_id,
                     api_key_id=context.api_key.id,
-                    owner_user_id=context.api_key.owner_user_id,
+                    owner_user_id=owner_id,
                     canonical_gtin=outcome.canonical_gtin,
                     barcode_type=outcome.barcode_type,
                     endpoint_type=endpoint_type,
@@ -66,6 +67,15 @@ def record_lookup_outcomes_safely(
                 )
                 for outcome in outcomes
             )
+            if owner_id and endpoint_type in {"single", "batch"} and any(outcome.found for outcome in outcomes):
+                analytics_session.execute(
+                    update(User)
+                    .where(User.id == owner_id, or_(
+                        User.first_successful_lookup_at.is_(None),
+                        User.first_successful_lookup_at > timestamp,
+                    ))
+                    .values(first_successful_lookup_at=timestamp, updated_at=User.updated_at)
+                )
             from app.config import get_settings
             if get_settings().recovery_enabled:
                 from app.recovery import enqueue

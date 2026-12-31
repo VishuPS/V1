@@ -92,6 +92,7 @@ class InMemoryRateLimiter:
     def __init__(self) -> None:
         self._events: dict[str, deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
+        self._last_cleanup = 0.0
 
     def check(
         self, key_id: str, limit: int, *, now: float | None = None
@@ -99,6 +100,11 @@ class InMemoryRateLimiter:
         current = time.time() if now is None else now
         cutoff = current - 60
         with self._lock:
+            if current - self._last_cleanup >= 60:
+                expired = [key for key, events in self._events.items() if not events or events[-1] <= cutoff]
+                for key in expired:
+                    del self._events[key]
+                self._last_cleanup = current
             events = self._events[key_id]
             while events and events[0] <= cutoff:
                 events.popleft()
@@ -128,6 +134,7 @@ class InMemoryRateLimiter:
     def reset(self) -> None:
         with self._lock:
             self._events.clear()
+            self._last_cleanup = 0.0
 
 
 rate_limiter = InMemoryRateLimiter()
