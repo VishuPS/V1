@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 CHRISTMAS_OFFER_START = datetime(2026, 12, 9, tzinfo=timezone.utc)
 CHRISTMAS_OFFER_END = datetime(2027, 1, 1, tzinfo=timezone.utc)
+FREE_UPGRADE_WARNING_PERCENT = 80
 
 
 def send_registration_verification(settings: Settings, email: str, token: str) -> None:
@@ -46,27 +47,6 @@ def send_registration_verification(settings: Settings, email: str, token: str) -
             "code": "verification_email_unavailable",
             "message": "Verification email is temporarily unavailable.",
         }) from exc
-
-
-def send_christmas_welcome(settings: Settings, user_id: str, email: str) -> None:
-    if not CHRISTMAS_OFFER_START <= datetime.now(timezone.utc) < CHRISTMAS_OFFER_END:
-        return
-    if not settings.support_mail_password:
-        logger.warning("Christmas welcome email unavailable: support mailbox is not configured")
-        return
-
-    url = f"{settings.website_url.rstrip('/')}/pricing/"
-    offer = "Get 50% off your first 3 months of a monthly Creator or Starter subscription."
-    redemption = "Choose a plan and enter XMAS50 at checkout by 31 December 2026."
-    renewal = "After the first 3 months, Creator renews at $4.99/month and Starter at $9.99/month."
-    try:
-        send_support_message(
-            settings, email, "Welcome to BarcodeNest — save 50% for 3 months",
-            f"Welcome to BarcodeNest!\n\n{offer}\n{redemption}\n{renewal}\n\nView plans: {url}",
-            message_id=f"<christmas-welcome-2026.{user_id}@barcodenest.com>",
-        )
-    except (smtplib.SMTPException, OSError) as exc:
-        logger.warning("Christmas welcome email delivery failed: %s", type(exc).__name__)
 
 
 def send_support_message(
@@ -209,12 +189,17 @@ def send_free_upgrade_email(settings: Settings, notice: UsageWarning | UsageLimi
         introduction = "You have reached the Free tier limit in BarcodeNest."
         next_step = "To continue using BarcodeNest, upgrade to Starter or purchase a one-time pack of 500 API calls."
     else:
-        subject = "You’ve used more than 75% of your BarcodeNest Free credits"
+        subject = f"You’ve used {FREE_UPGRADE_WARNING_PERCENT}% or more of your BarcodeNest Free credits"
         introduction = (
             f"You’ve used {notice.used} of your {notice.limit} Free lookup credits. "
             f"You have {notice.limit - notice.used} remaining."
         )
-        next_step = "To keep using BarcodeNest after you reach the limit, upgrade to Starter or purchase a one-time pack of 500 API calls."
+        starter = settings.plan_limits["STARTER"]
+        next_step = (
+            f"Starter includes {starter.monthly_lookups:,} API calls per month and "
+            f"{starter.requests_per_minute:,} requests per minute. "
+            "For occasional use, you can buy a one-time pack of 500 API calls."
+        )
     base = settings.website_url.rstrip("/")
     offer = ""
     if CHRISTMAS_OFFER_START <= datetime.now(timezone.utc) < CHRISTMAS_OFFER_END:

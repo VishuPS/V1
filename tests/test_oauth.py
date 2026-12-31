@@ -3,7 +3,7 @@ from sqlalchemy import func, select
 from app.api import auth_routes
 from app.config import Settings, get_settings
 from app.main import app
-from app.models import ApiKey, OAuthIdentity, User
+from app.models import ApiKey, OAuthIdentity, OnboardingEmail, User
 from app.oauth import ProviderIdentity
 
 
@@ -69,6 +69,7 @@ def test_new_oauth_user_gets_one_key_and_repeat_login_does_not_create_another(
     assert second.headers["location"] == "https://barcodenest.com/dashboard/"
     with session_factory() as session:
         assert session.scalar(select(func.count()).select_from(ApiKey)) == 1
+        assert session.scalar(select(func.count()).select_from(OnboardingEmail)) == 2
 
 
 def test_unconfigured_oauth_provider_is_unavailable(unauthenticated_client):

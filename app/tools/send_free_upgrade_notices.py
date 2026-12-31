@@ -9,7 +9,7 @@ from sqlalchemy.orm import aliased
 from app.auth import claim_free_upgrade_notice
 from app.config import get_settings
 from app.db import SessionLocal
-from app.email_service import send_free_upgrade_email
+from app.email_service import FREE_UPGRADE_WARNING_PERCENT, send_free_upgrade_email
 from app.models import Subscription, User
 
 FREE_LIMIT = 250
@@ -29,7 +29,7 @@ def run(*, send: bool = False, exclude_name: str | None = None) -> None:
             (
                 (Subscription.free_credits_used >= FREE_LIMIT) & Subscription.free_limit_notice_at.is_(None)
             ) | (
-                (Subscription.free_credits_used * 4 > FREE_LIMIT * 3)
+                (Subscription.free_credits_used * 100 >= FREE_LIMIT * FREE_UPGRADE_WARNING_PERCENT)
                 & (Subscription.free_credits_used < FREE_LIMIT)
                 & Subscription.free_warning_notice_at.is_(None)
             ),

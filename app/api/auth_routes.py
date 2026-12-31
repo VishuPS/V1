@@ -1,7 +1,7 @@
 from app import allowances
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Query, Request, Response, Security, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, Security, status
 from fastapi.security import HTTPAuthorizationCredentials
 from fastapi.responses import RedirectResponse
 from sqlalchemy import func, select
@@ -11,7 +11,6 @@ from app.auth import current_period, issue_api_key
 from app.call_packs import details as pack_details
 from app.config import Settings, get_settings
 from app.db import get_db
-from app.email_service import send_christmas_welcome
 from app.models import ApiClient, ApiKey, AuthSession, MonthlyUsage, Subscription, User
 from app.oauth import (
     OAUTH_COOKIE_PATH, OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE,
@@ -97,7 +96,6 @@ def oauth_start(provider: str, settings: SettingsDep) -> RedirectResponse:
 async def oauth_callback(
     provider: str,
     request: Request,
-    background_tasks: BackgroundTasks,
     session: DbSession,
     settings: SettingsDep,
     code: Annotated[str | None, Query()] = None,
@@ -120,7 +118,6 @@ async def oauth_callback(
         destination = f"{settings.website_url.rstrip('/')}/{'admin/' if user.is_admin else 'dashboard/'}"
     else:
         destination = f"{settings.website_url.rstrip('/')}/oauth-complete/#api_key={registration.api_key}"
-        background_tasks.add_task(send_christmas_welcome, settings, user.id, user.email)
     response = RedirectResponse(destination, status_code=302)
     response.delete_cookie(OAUTH_STATE_COOKIE, path=OAUTH_COOKIE_PATH, secure=settings.auth_cookie_secure, samesite="lax")
     response.delete_cookie(OAUTH_VERIFIER_COOKIE, path=OAUTH_COOKIE_PATH, secure=settings.auth_cookie_secure, samesite="lax")
@@ -134,7 +131,7 @@ async def oauth_callback(
 )
 def register_account(
     payload: RegistrationCreate, request: Request, response: Response,
-    session: DbSession, settings: SettingsDep, background_tasks: BackgroundTasks,
+    session: DbSession, settings: SettingsDep,
 ) -> RegistrationVerified | RegistrationPending:
     ensure_allowed_origin(request, settings)
     if settings.registration_email_verification_required:
@@ -149,14 +146,13 @@ def register_account(
     )
     tokens = issue_session_tokens(session, user, settings)
     set_auth_cookies(response, tokens, settings)
-    background_tasks.add_task(send_christmas_welcome, settings, user.id, user.email)
     return registration
 
 
 @router.post("/auth/register/verify", response_model=RegistrationVerified, status_code=201)
 def verify_registration(
     payload: RegistrationConfirm, request: Request, response: Response,
-    session: DbSession, settings: SettingsDep, background_tasks: BackgroundTasks,
+    session: DbSession, settings: SettingsDep,
 ) -> RegistrationVerified:
     ensure_allowed_origin(request, settings)
     user, registration = confirm_email_registration(
@@ -164,7 +160,6 @@ def verify_registration(
     )
     tokens = issue_session_tokens(session, user, settings)
     set_auth_cookies(response, tokens, settings)
-    background_tasks.add_task(send_christmas_welcome, settings, user.id, user.email)
     return registration
 
 

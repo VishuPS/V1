@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from app.config import PlanLimit, Settings, get_settings
 from app.db import get_db
-from app.email_service import UsageLimitReached, UsageWarning
+from app.email_service import FREE_UPGRADE_WARNING_PERCENT, UsageLimitReached, UsageWarning
 from app.models import ApiClient, ApiKey, DailyUsage, MonthlyUsage, Subscription, User, new_uuid
 
 
@@ -272,7 +272,7 @@ def ensure_free_allowance(session: Session, context: AuthContext) -> None:
 def claim_free_upgrade_notice(
     session: Session, subscription: Subscription, used: int, limit: int, now: datetime,
 ) -> UsageWarning | UsageLimitReached | None:
-    if used * 4 <= limit * 3:
+    if used * 100 < limit * FREE_UPGRADE_WARNING_PERCENT:
         return None
     email = session.scalar(select(User.email).where(
         User.id == subscription.user_id, User.active.is_(True),
@@ -283,7 +283,8 @@ def claim_free_upgrade_notice(
     field = Subscription.free_limit_notice_at if exhausted else Subscription.free_warning_notice_at
     # The warning must not go out if another request has already used the last credit.
     usage_condition = Subscription.free_credits_used >= limit if exhausted else (
-        (Subscription.free_credits_used < limit) & (Subscription.free_credits_used * 4 > limit * 3)
+        (Subscription.free_credits_used < limit)
+        & (Subscription.free_credits_used * 100 >= limit * FREE_UPGRADE_WARNING_PERCENT)
     )
     claimed = session.execute(update(Subscription).where(
         Subscription.id == subscription.id, Subscription.plan_code == "FREE",

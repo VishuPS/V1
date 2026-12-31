@@ -135,6 +135,7 @@ def authenticate_oauth_identity(
             session, email=identity.email, display_name=identity.display_name,
             password_hash=None, organization=None, settings=settings,
             registration_ip=registration_ip,
+            email_verified_at=datetime.now(timezone.utc),
         )
     if not user.active:
         raise HTTPException(status_code=403, detail={"code": "inactive_user", "message": "This BarcodeNest account is inactive"})

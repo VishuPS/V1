@@ -1,6 +1,5 @@
 import logging
 import asyncio
-import os
 import sys
 from contextlib import suppress
 from contextlib import asynccontextmanager
@@ -76,13 +75,15 @@ async def maintain_funnel_retention():
         await asyncio.sleep(21600)
 
 
-async def send_requested_free_notices(exclude_name: str) -> None:
-    from app.tools.send_free_upgrade_notices import run
+async def maintain_onboarding_emails() -> None:
+    from app.onboarding_email import deliver_onboarding_emails
 
-    try:
-        await asyncio.to_thread(run, send=True, exclude_name=exclude_name)
-    except Exception as exc:
-        logger.error("Free upgrade catch-up could not complete: %s", type(exc).__name__)
+    while True:
+        try:
+            await asyncio.to_thread(deliver_onboarding_emails, settings)
+        except Exception as exc:
+            logger.warning("Onboarding email pass failed: %s", type(exc).__name__)
+        await asyncio.sleep(30)
 
 
 @asynccontextmanager
@@ -94,18 +95,17 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         if settings.recovery_enabled and settings.recovery_worker_enabled else None
     )
     retention_task=asyncio.create_task(maintain_funnel_retention()) if settings.app_env!="test" else None
-    exclude_name = os.getenv("FREE_UPGRADE_BACKFILL_EXCLUDE_NAME", "").strip()
-    backfill = (
-        asyncio.create_task(send_requested_free_notices(exclude_name))
-        if settings.app_env == "production" and exclude_name else None
+    onboarding_task = (
+        asyncio.create_task(maintain_onboarding_emails())
+        if settings.app_env == "production" and settings.support_mail_password else None
     )
     try:
         yield
     finally:
-        if backfill is not None:
-            backfill.cancel()
+        if onboarding_task is not None:
+            onboarding_task.cancel()
             with suppress(asyncio.CancelledError):
-                await backfill
+                await onboarding_task
         if retention_task is not None:
             retention_task.cancel()
             with suppress(asyncio.CancelledError):await retention_task

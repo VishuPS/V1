@@ -312,6 +312,18 @@ class User(Base):
     )
 
 
+class OnboardingEmail(Base):
+    __tablename__ = "onboarding_emails"
+    __table_args__ = (
+        Index("ix_onboarding_emails_pending", "completed_at", "due_at"),
+    )
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(24), primary_key=True)
+    due_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class ProductSubmission(Base):
     __tablename__ = "product_submissions"
     __table_args__ = (

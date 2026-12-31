@@ -14,6 +14,7 @@ from app.auth import issue_api_key, rate_limiter
 from app.config import Settings
 from app.email_service import send_registration_verification
 from app.models import ApiClient, RegistrationRequest, Subscription, SubscriptionPlan, User
+from app.onboarding_email import enroll_verified_signup
 from app.schemas import RegistrationConfirm, RegistrationCreate, RegistrationVerified
 from app.user_auth import hash_password, normalize_email, verify_password
 
@@ -248,6 +249,8 @@ def provision_free_account(
         now = datetime.now(timezone.utc)
         period_end = now.replace(day=monthrange(now.year, now.month)[1], hour=23, minute=59, second=59, microsecond=999999)
         session.add(Subscription(user_id=user.id, plan_code="FREE", status="active", monthly_call_limit=250, monthly_calls_used=0, usage_period_start=now, usage_period_end=period_end))
+        if email_verified_at is not None:
+            enroll_verified_signup(session, user.id, now)
         from app.funnel import record_event_safely
         record_event_safely(session,"user_registered",user_id=user.id,dedupe_key="registered:"+user.id)
         session.commit()

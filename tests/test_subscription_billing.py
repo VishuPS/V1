@@ -40,8 +40,8 @@ def test_plan_limits_block_at_exact_boundary(unauthenticated_client, session_fac
     assert (error["plan"], error["used"], error["limit"]) == (plan.lower(), limit, limit)
 
 
-def test_free_warning_sent_once_above_seventy_five_percent(unauthenticated_client, session_factory, monkeypatch):
-    _, key = account(session_factory, "FREE", 250, 186)
+def test_free_warning_sent_once_at_eighty_percent(unauthenticated_client, session_factory, monkeypatch):
+    _, key = account(session_factory, "FREE", 250, 198)
     sent: list[UsageWarning] = []
     monkeypatch.setattr("app.api.routes.send_usage_warning_safely", lambda _settings, warning: sent.append(warning) if warning else None)
     assert unauthenticated_client.get("/v1/products/3017620422003", headers={"X-API-Key": key}).status_code == 200
@@ -49,7 +49,7 @@ def test_free_warning_sent_once_above_seventy_five_percent(unauthenticated_clien
     assert unauthenticated_client.get("/v1/products/3017620422003", headers={"X-API-Key": key}).status_code == 200
     assert unauthenticated_client.get("/v1/products/3017620422003", headers={"X-API-Key": key}).status_code == 200
     assert len(sent) == 1
-    assert (sent[0].used, sent[0].limit) == (188, 250)
+    assert (sent[0].used, sent[0].limit) == (200, 250)
 
 
 def test_limit_reached_email_sent_once_at_exact_boundary(
@@ -94,11 +94,12 @@ def test_free_upgrade_email_copy_and_offer_cutoff(monkeypatch, day, has_promo):
     sent = []
     monkeypatch.setattr("app.email_service.datetime", Clock)
     monkeypatch.setattr("app.email_service.send_support_message", lambda *args: sent.append(args))
-    send_free_upgrade_email(get_settings(), UsageWarning("free@example.com", 188, 250, None))
+    send_free_upgrade_email(get_settings(), UsageWarning("free@example.com", 200, 250, None))
     send_free_upgrade_email(get_settings(), UsageLimitReached("free@example.com", "FREE", 250, 250, None))
 
-    assert "more than 75%" in sent[0][2]
-    assert "62 remaining" in sent[0][3]
+    assert "80%" in sent[0][2]
+    assert "50 remaining" in sent[0][3]
+    assert "2,000 API calls per month" in sent[0][3]
     assert sent[1][2] == "Limit reached - Upgrade to continue using BarcodeNest!"
     for _, _, _, body in sent:
         assert ("XMAS50" in body) is has_promo
@@ -114,9 +115,9 @@ def test_existing_free_notices_exclude_an_account_already_contacted(session_fact
     sent = []
     for email, name, used in (
         ("already@example.com", "Already Contacted", 250),
-        ("warning@example.com", "Warning", 188),
+        ("warning@example.com", "Warning", 200),
         ("limit@example.com", "Limit", 250),
-        ("below@example.com", "Below", 187),
+        ("below@example.com", "Below", 199),
     ):
         user_id, _ = create_account(session_factory, email)
         with session_factory() as session:

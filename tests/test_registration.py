@@ -1,7 +1,7 @@
 from sqlalchemy import select
 
 from app.config import Settings, get_settings
-from app.models import ApiClient, ApiKey, AuthSession, RegistrationRequest, Subscription, User
+from app.models import ApiClient, ApiKey, AuthSession, OnboardingEmail, RegistrationRequest, Subscription, User
 from app.registration import create_registration, registration_network_hash, network_limit_exempt, NETWORK_LIMIT_EXEMPT_DOMAINS
 from app.schemas import RegistrationCreate
 from fastapi import HTTPException
@@ -97,6 +97,7 @@ def test_email_registration_issues_key_only_after_verification(
     with session_factory() as session:
         assert session.scalar(select(User)) is None
         assert session.scalar(select(ApiKey)) is None
+        assert session.scalar(select(OnboardingEmail)) is None
         request = session.scalar(select(RegistrationRequest))
         assert request.email == email
         assert request.token_hash != token
@@ -111,7 +112,10 @@ def test_email_registration_issues_key_only_after_verification(
     assert lookup.status_code == 200
     assert unauthenticated_client.post(path, json={"token": token, "password": PAYLOAD["password"]}).status_code == 400
     with session_factory() as session:
-        assert session.scalar(select(User)).email_verified_at is not None
+        user = session.scalar(select(User))
+        assert user.email_verified_at is not None
+        scheduled = session.scalars(select(OnboardingEmail).where(OnboardingEmail.user_id == user.id)).all()
+        assert {email.kind for email in scheduled} == {"welcome", "day-three"}
         assert session.scalar(select(RegistrationRequest)).password_hash is None
 
 
