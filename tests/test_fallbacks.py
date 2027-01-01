@@ -1,10 +1,16 @@
+import csv
 import json
 from datetime import datetime, timedelta, timezone
+from io import StringIO
 
+import pytest
 from sqlalchemy import func, select
 
-from app.config import Settings
+from app.access_gudid import ACCESS_GUDID_LOOKUP_URL, NLM_ATTRIBUTION
+from app.barcode_tools import enriched_csv
+from app.config import Settings, get_settings
 from app.fallbacks import (
+    AccessGudidFallback,
     FallbackCandidate,
     EANDBFallback,
     FallbackResolver,
@@ -17,6 +23,7 @@ from app.fallbacks import (
     UPCItemDBFallback,
 )
 from app.ingestion.multi_source import MappedSourceProduct
+from app.main import app
 from app.models import FallbackProviderState, MonthlyUsage, Product, ProductSourceRecord
 from app.schemas import LookupResult, ProductData, SourceData
 from app.services import LookupResolution, resolve_product
@@ -55,7 +62,8 @@ def response(payload, status=200, headers=None):
 
 def settings(**overrides):
     values = dict(_env_file=None, fallback_lookups_enabled=True,
-                  upcitemdb_min_interval_seconds=0, open_icecat_min_interval_seconds=0)
+                  upcitemdb_min_interval_seconds=0, open_icecat_min_interval_seconds=0,
+                  access_gudid_enabled=False, access_gudid_min_interval_seconds=0)
     values.update(overrides)
     return Settings(**values)
 
@@ -76,6 +84,92 @@ def test_local_hit_causes_zero_fallback_requests(session_factory):
         result = resolve_product(session, "3017620422003", settings=settings(), fallback_resolver=resolver)
     assert result.result.found and result.local_found
     assert provider.calls == 0
+
+
+DEVICE_GTIN = "08717648200274"
+PACKAGE_GTIN = "18717648200271"
+
+
+def gudid_device(agency="GS1"):
+    return {"gudid": {"device": {
+        "brandName": "Example Device",
+        "companyName": "Example Labeler",
+        "versionModelNumber": "MODEL-42",
+        "labelerDUNSNumber": "restricted-duns",
+        "gmdnTerms": {"name": "restricted-term"},
+        "snomedCTName": "restricted-medical-code",
+        "mriSafetyStatus": "clinical-field",
+        "deviceDescription": "manufacturer-description",
+        "identifiers": {"identifier": [
+            {"deviceId": DEVICE_GTIN, "deviceIdType": "Primary", "deviceIdIssuingAgency": agency},
+            {"deviceId": PACKAGE_GTIN, "deviceIdType": "Package", "deviceIdIssuingAgency": agency},
+        ]},
+    }}}
+
+
+@pytest.mark.parametrize(("gtin", "agency"), [("04006381333931", "GS1"), (DEVICE_GTIN, "HIBCC")])
+def test_access_gudid_rejects_mismatched_and_non_gs1_identifiers(gtin, agency):
+    transport = Transport(response(gudid_device(agency)))
+    result = AccessGudidFallback(settings(), transport).lookup(gtin)
+    assert result.status == "invalid"
+    assert result.candidate is None
+
+
+def test_access_gudid_handles_miss_malformed_data_and_rate_limit():
+    transport = Transport(response({}, 404), response({"gudid": {}}), response({}, 429, {"Retry-After": "9"}))
+    provider = AccessGudidFallback(settings(), transport)
+    assert provider.lookup(DEVICE_GTIN).status == "miss"
+    assert provider.lookup(DEVICE_GTIN).detail == "malformed_device_record"
+    limited = provider.lookup(DEVICE_GTIN)
+    assert (limited.status, limited.retry_after_seconds) == ("unavailable", 9)
+
+
+def test_access_gudid_runs_last_and_skips_books_and_persistent_recovery(session_factory):
+    transport = Transport()
+    with session_factory() as session:
+        resolver = FallbackResolver(session, settings(access_gudid_enabled=True), transport=transport)
+        assert [p.name for p in resolver.providers] == ["OPEN_FACTS_API", "UPCITEMDB", "ACCESS_GUDID"]
+        assert "ACCESS_GUDID" not in [p.name for p in resolver._route("09780192544709")]
+        resolver = FallbackResolver(session, settings(
+            access_gudid_enabled=True, open_facts_fallback_enabled=False, upcitemdb_enabled=False,
+        ), transport=transport)
+        assert resolver.resolve(DEVICE_GTIN, persistent_only=True).providers_attempted == []
+    assert transport.calls == []
+
+
+def test_access_gudid_api_package_identity_attribution_and_csv(client, session_factory, monkeypatch):
+    transport = Transport(response(gudid_device()), response(gudid_device()))
+    monkeypatch.setattr("app.fallbacks.UrllibTransport.get", lambda _, url, **kwargs: transport.get(url, **kwargs))
+    app.dependency_overrides[get_settings] = lambda: settings(
+        access_gudid_enabled=True, open_facts_fallback_enabled=False, upcitemdb_enabled=False,
+    )
+    single = client.get("/v1/products/" + DEVICE_GTIN[1:])
+    batch = client.post("/v1/products/batch", json={"barcodes": [PACKAGE_GTIN]})
+    assert single.status_code == batch.status_code == 200
+    regular, package = single.json(), batch.json()["results"][0]
+    assert regular["source"]["source_id"] == DEVICE_GTIN
+    assert regular["source"]["identifier_type"] == "Primary"
+    assert package["source"] == {
+        "name": "ACCESS_GUDID", "source_id": PACKAGE_GTIN, "identifier_type": "Package",
+        "url": f"https://accessgudid.nlm.nih.gov/devices/{PACKAGE_GTIN}",
+        "attribution": NLM_ATTRIBUTION, "company_name": "Example Labeler", "model_number": "MODEL-42",
+    }
+    assert package["product"] == ProductData(name="Example Device MODEL-42", brand="Example Device").model_dump()
+    assert [url for url, _, _ in transport.calls] == [
+        f"{ACCESS_GUDID_LOOKUP_URL}?di={DEVICE_GTIN}", f"{ACCESS_GUDID_LOOKUP_URL}?di={PACKAGE_GTIN}",
+    ]
+    results = [LookupResult.model_validate(package), LookupResult.model_validate({
+        **regular, "source": {"name": "another source", "source_id": "1"},
+    })]
+    rows = [{"barcode": PACKAGE_GTIN}, {"barcode": DEVICE_GTIN}]
+    output = list(csv.DictReader(StringIO(enriched_csv(["barcode"], rows, results))))
+    assert output[0]["lookup_source_attribution"] == NLM_ATTRIBUTION
+    assert output[0]["lookup_source_url"] == package["source"]["url"]
+    assert output[1]["lookup_source_attribution"] == ""
+    assert "lookup_source_attribution" not in enriched_csv(["barcode"], rows[1:], results[1:]).splitlines()[0]
+    with session_factory() as session:
+        assert session.get(Product, PACKAGE_GTIN) is None
+        assert session.scalar(select(ProductSourceRecord).where(ProductSourceRecord.source == "ACCESS_GUDID")) is None
 
 
 def test_local_miss_triggers_resolver_persists_provenance_and_future_hit(session_factory):

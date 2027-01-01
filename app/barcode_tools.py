@@ -14,6 +14,7 @@ from reportlab.pdfgen.canvas import Canvas
 
 from app.barcodes import parse_barcode
 from app.retail_barcodes import retail_png, retail_svg
+from app.schemas import AccessGudidSourceData
 
 Symbology = Literal["ean13", "ean8", "upca", "code128", "code39", "qr"]
 
@@ -167,6 +168,7 @@ class CsvRequest(BaseModel):
 
 
 OUTPUT_FIELDS = ["lookup_status", "lookup_name", "lookup_brand", "lookup_quantity", "lookup_image_url"]
+GUDID_OUTPUT_FIELDS = ["lookup_source_url", "lookup_source_attribution"]
 
 
 def parse_csv(csv_text: str) -> tuple[list[str], list[dict]]:
@@ -176,7 +178,7 @@ def parse_csv(csv_text: str) -> tuple[list[str], list[dict]]:
         raise ValueError("CSV requires unique column names and a barcode column")
     if any(not field or len(field) > 128 for field in fields) or len(fields) > 50:
         raise ValueError("Use at most 50 named columns of up to 128 characters")
-    if set(fields).intersection(OUTPUT_FIELDS):
+    if set(fields).intersection(OUTPUT_FIELDS + GUDID_OUTPUT_FIELDS):
         raise ValueError("Input already contains enrichment output columns")
     rows = []
     for row in reader:
@@ -197,8 +199,10 @@ def csv_cell(value: str) -> str:
 
 def enriched_csv(fields: list[str], rows: list[dict], results: list) -> str:
     output = StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=fields + OUTPUT_FIELDS)
-    writer.writerow({field: csv_cell(field) for field in fields + OUTPUT_FIELDS})
+    includes_gudid = any(isinstance(result.source, AccessGudidSourceData) for result in results)
+    output_fields = fields + OUTPUT_FIELDS + (GUDID_OUTPUT_FIELDS if includes_gudid else [])
+    writer = csv.DictWriter(output, fieldnames=output_fields)
+    writer.writerow({field: csv_cell(field) for field in output_fields})
     for row, result in zip(rows, results, strict=True):
         product = result.product
         enriched = {
@@ -209,5 +213,10 @@ def enriched_csv(fields: list[str], rows: list[dict], results: list) -> str:
             "lookup_quantity": (product.quantity or "") if product else "",
             "lookup_image_url": (product.image_url or "") if product else "",
         }
+        if isinstance(result.source, AccessGudidSourceData):
+            enriched.update(
+                lookup_source_url=result.source.url,
+                lookup_source_attribution=result.source.attribution,
+            )
         writer.writerow({key: csv_cell(value) for key, value in enriched.items()})
     return output.getvalue()

@@ -19,6 +19,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.access_gudid import ACCESS_GUDID_LOOKUP_URL, ACCESS_GUDID_RECORD_URL, ACCESS_GUDID_SOURCE
 from app.barcodes import BarcodeError, parse_barcode
 from app.config import Settings
 from app.identifiers import normalize_isbn
@@ -505,6 +506,66 @@ class OpenLibraryFallback:
         return ProviderResult("found", FallbackCandidate(mapped, True))
 
 
+class AccessGudidFallback:
+    """Look up exact GS1 device identifiers through the public NLM API."""
+
+    name = ACCESS_GUDID_SOURCE
+
+    def __init__(self, settings: Settings, transport: HttpTransport) -> None:
+        self.transport, self.user_agent = transport, settings.fallback_user_agent
+        self.timeout = settings.access_gudid_timeout_seconds
+        self.negative_ttl = settings.access_gudid_negative_ttl_seconds
+        self.min_interval = settings.access_gudid_min_interval_seconds
+
+    def lookup(self, canonical_gtin: str) -> ProviderResult:
+        query = urllib.parse.urlencode({"di": canonical_gtin})
+        response = self.transport.get(
+            f"{ACCESS_GUDID_LOOKUP_URL}?{query}",
+            headers={"Accept": "application/json", "User-Agent": self.user_agent},
+            timeout=self.timeout,
+        )
+        if response.status == 404:
+            return ProviderResult("miss")
+        if response.status == 429 or response.status >= 500:
+            return ProviderResult(
+                "unavailable", retry_after_seconds=_retry_after(response.headers),
+                detail=f"http_{response.status}",
+            )
+        if response.status != 200:
+            return ProviderResult("error", detail=f"http_{response.status}")
+        try:
+            device = _json(response)["gudid"]["device"]
+            identifiers = device["identifiers"]["identifier"]
+        except (ValueError, KeyError, TypeError):
+            return ProviderResult("error", detail="malformed_device_record")
+        if not isinstance(identifiers, list):
+            return ProviderResult("error", detail="malformed_device_identifiers")
+        identifier = next((
+            item for item in identifiers
+            if isinstance(item, dict)
+            and item.get("deviceIdIssuingAgency") == "GS1"
+            and item.get("deviceId") == canonical_gtin
+            and _valid_candidate(canonical_gtin, item.get("deviceId"))
+        ), None)
+        if identifier is None:
+            return ProviderResult("invalid", detail="device_identifier_mismatch")
+        brand = clean_text(device.get("brandName"))
+        model = clean_text(device.get("versionModelNumber"))
+        if not (brand or model):
+            return ProviderResult("invalid", detail="missing_device_identity")
+        name = " ".join(dict.fromkeys(value for value in (brand, model) if value))
+        record = _mapped(
+            canonical_gtin, source=self.name, source_id=canonical_gtin, name=name,
+            license_name="AccessGUDID terms", source_url=f"{ACCESS_GUDID_RECORD_URL}{canonical_gtin}",
+            brand=brand, metadata={
+                "company_name": clean_text(device.get("companyName")),
+                "model_number": model,
+                "identifier_type": clean_text(identifier.get("deviceIdType")),
+            },
+        )
+        return ProviderResult("found", FallbackCandidate(record, False))
+
+
 class FallbackResolver:
     def __init__(self, session: Session, settings: Settings, *, transport: HttpTransport | None = None, providers: list[ProviderAdapter] | None = None) -> None:
         self.session, self.settings = session, settings
@@ -521,6 +582,8 @@ class FallbackResolver:
             general.append(EANDBFallback(self.settings, transport))
         if self.settings.open_icecat_enabled and self.settings.open_icecat_api_token:
             general.append(OpenIcecatFallback(self.settings, transport))
+        if self.settings.access_gudid_enabled:
+            general.append(AccessGudidFallback(self.settings, transport))
         return general
 
     def _route(self, gtin: str) -> list[ProviderAdapter]:
@@ -558,7 +621,7 @@ class FallbackResolver:
         started, now = time.perf_counter(), datetime.now(timezone.utc)
         resolution = Resolution()
         for provider in self._route(canonical_gtin):
-            if persistent_only and provider.name == "GOOGLE_BOOKS":
+            if persistent_only and provider.name in {"GOOGLE_BOOKS", ACCESS_GUDID_SOURCE}:
                 continue
             now = datetime.now(timezone.utc)
             if self._cached(canonical_gtin, provider.name, now):

@@ -13,6 +13,18 @@ limits can change; review them before enabling fallback in production.
 | Google Books | `https://www.googleapis.com/books/v1/volumes?q=isbn:{ISBN}` | API key for public-data identification; OAuth for private data | Quotas are project-controlled in Google Cloud; no fixed universal allowance documented on the Books usage page | Google API Terms prohibit permanent copies/database building and caching longer than response cache headers unless separately permitted. Google Books also requires attribution and prominent Google Books links when results are displayed. | ISBN-only, first book source for completeness. Return current-request metadata only; no product or positive-response persistence. Negative check state contains no Google content. Production UI/API attribution needs legal/product review before enabling. |
 | Open Library | `https://openlibrary.org/api/books?bibkeys=ISBN:{ISBN}&jscmd=data&format=json` | None; identifying `User-Agent` with contact requested | Default 1 request/sec; identified requests 3/sec | Internet Archive asserts no new proprietary rights over database material; contributions are requested under CC0, but third-party rights may remain. APIs are for low-volume, human-facing discovery and not high-traffic commercial backend use. Covers may have separate rights. | ISBN-only after Google Books. Persist low-volume validated catalog metadata with provenance. Keep source links; do not download/rehost covers. Contact Open Library before meaningful commercial traffic or use a licensed bulk strategy. |
 
+**AccessGUDID** is a final interactive fallback for non-book GTINs. It sends a
+validated GTIN-14 as a device identifier and accepts an exact GS1 identifier in
+the public record. The result carries brand, labeler, model, identifier type,
+and its registry link with the NLM notice. Product details from the registry
+are returned live. BarcodeNest keeps lookup-status telemetry and does not
+store registry records in the shared catalog, use them in scheduled recovery,
+or expose D-U-N-S, GMDN, SNOMED, and clinical fields.
+`ACCESS_GUDID_ENABLED=false` disables the provider without affecting other
+fallbacks. The default one-second shared interval is a BarcodeNest setting.
+See the [Device Lookup API](https://accessgudid.nlm.nih.gov/resources/developers/v3/device_lookup_api)
+and [AccessGUDID terms](https://accessgudid.nlm.nih.gov/terms).
+
 Official references:
 
 - Open Facts API, licenses, limits and identification: <https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/>

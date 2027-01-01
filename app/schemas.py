@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic import field_validator
@@ -24,6 +24,15 @@ class SourceData(BaseModel):
     source_id: str
 
 
+class AccessGudidSourceData(SourceData):
+    name: Literal["ACCESS_GUDID"]
+    url: str
+    attribution: str
+    company_name: str | None = None
+    model_number: str | None = None
+    identifier_type: str | None = None
+
+
 class LookupResult(BaseModel):
     barcode: str
     barcode_type: str | None
@@ -31,7 +40,7 @@ class LookupResult(BaseModel):
     valid: bool
     found: bool
     product: ProductData | None = None
-    source: SourceData | None = None
+    source: AccessGudidSourceData | SourceData | None = None
     error: str | None = None
 
 

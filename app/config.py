@@ -98,6 +98,10 @@ class Settings(BaseSettings):
     open_icecat_timeout_seconds: float = Field(default=3.0, gt=0, le=10)
     open_icecat_negative_ttl_seconds: int = Field(default=86400, ge=60)
     open_icecat_min_interval_seconds: float = Field(default=1.0, ge=0)
+    access_gudid_enabled: bool = True
+    access_gudid_timeout_seconds: float = Field(default=2.5, gt=0, le=10)
+    access_gudid_negative_ttl_seconds: int = Field(default=86400, ge=60)
+    access_gudid_min_interval_seconds: float = Field(default=1.0, ge=0)
     # Disabled by default until the product surface implements Google's
     # required attribution/linking treatment.
     google_books_enabled: bool = False

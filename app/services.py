@@ -3,9 +3,10 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.orm import Session
 
+from app.access_gudid import ACCESS_GUDID_RECORD_URL, ACCESS_GUDID_SOURCE, NLM_ATTRIBUTION
 from app.barcodes import BarcodeError, parse_barcode
 from app.repositories import ProductRepository
-from app.schemas import LookupResult, ProductData, SourceData
+from app.schemas import AccessGudidSourceData, LookupResult, ProductData, SourceData
 from app.config import Settings, get_settings
 from app.fallbacks import FallbackResolver
 from app.ingestion.multi_source import MappedSourceProduct
@@ -23,6 +24,18 @@ class LookupResolution:
 
 
 def _result_from_mapped(raw: str, mapped: MappedSourceProduct) -> LookupResult:
+    source: SourceData
+    if mapped.source == ACCESS_GUDID_SOURCE:
+        source = AccessGudidSourceData(
+            name=ACCESS_GUDID_SOURCE, source_id=mapped.source_product_id,
+            url=f"{ACCESS_GUDID_RECORD_URL}{mapped.canonical_gtin}",
+            attribution=NLM_ATTRIBUTION,
+            company_name=mapped.source_metadata.get("company_name"),
+            model_number=mapped.source_metadata.get("model_number"),
+            identifier_type=mapped.source_metadata.get("identifier_type"),
+        )
+    else:
+        source = SourceData(name=mapped.source, source_id=mapped.source_product_id)
     return LookupResult(
         barcode=raw, barcode_type=mapped.barcode_type,
         canonical_gtin=mapped.canonical_gtin, valid=True, found=True,
@@ -32,7 +45,7 @@ def _result_from_mapped(raw: str, mapped: MappedSourceProduct) -> LookupResult:
             ingredients=mapped.ingredients, allergens=mapped.allergens,
             nutrition=mapped.nutrition, countries=mapped.countries,
         ),
-        source=SourceData(name=mapped.source, source_id=mapped.source_product_id),
+        source=source,
     )
 
 
