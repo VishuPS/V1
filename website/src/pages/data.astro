@@ -5,7 +5,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   <header class="page-hero"><div class="container"><div class="eyebrow">About the data</div><h1>One barcode index across multiple product categories.</h1><p class="lede">BarcodeNest validates identifiers, indexes product records, normalises selected fields, and exposes consistent API responses—with provenance kept visible.</p></div></header>
 
   <section class="section"><div class="container"><div class="content-grid">
-    <article class="content-block"><h3>Indexed, not proxied</h3><p>Customer barcode lookups query BarcodeNest’s own indexed database. They do not call upstream data providers live during each request.</p></article>
+    <article class="content-block"><h3>Catalog lookup with fallbacks</h3><p>BarcodeNest checks its indexed database first. On a miss, the API can query enabled sources for an exact match.</p></article>
     <article class="content-block"><h3>Canonical identifiers</h3><p>Accepted barcodes are validated and mapped to a zero-padded GTIN-14 identity to help equivalent representations resolve consistently.</p></article>
     <article class="content-block"><h3>Structured responses</h3><p>Product identity, product attributes, and source metadata are separated into a predictable response schema.</p></article>
     <article class="content-block"><h3>Visible provenance</h3><p>Contributing sources remain separately recorded. BarcodeNest does not claim ownership of third-party product data.</p></article>
@@ -25,6 +25,7 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   <section class="section" id="medical-device-identification"><div class="narrow">
     <h2>Medical device identification</h2>
     <p>BarcodeNest can check <a href="https://accessgudid.nlm.nih.gov/" rel="external"><u>AccessGUDID</u></a> for exact GS1 device identifiers. Results provide identifying information such as the brand, labeler, and model.</p>
+    <p>See the <a href="/blog/medical-device-barcode-lookup/">medical-device barcode lookup guide</a> for a GTIN request and guidance on keeping the registry attribution.</p>
     <p>This product uses publicly available data from the National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services; NLM is not responsible for the product and does not endorse or recommend this or any other product.</p>
   </div></section>
   <section class="section"><div class="narrow"><div class="eyebrow">Coverage limits</div><h2>What to expect.</h2><p class="lede">Coverage is not universal. Field completeness varies by product, source, market, and geography. Names and brands are more common than ingredients, allergens, nutrition, or images, and data can be incomplete or out of date.</p><p>Evaluate the API with barcodes representative of your users, regions, and categories. For questions about a particular use case, email <a href="mailto:support@barcodenest.com"><u>support@barcodenest.com</u></a>.</p></div></section>

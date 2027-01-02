@@ -1,8 +1,12 @@
 ---
 import BaseLayout from "../../layouts/BaseLayout.astro";
+import { staticPosts } from "../../content/blog-posts.mjs";
 
 const title = "BarcodeNest Blog | Barcode, GTIN & Product Data Guides";
 const description = "Practical guides on barcodes, GTINs, product data and the infrastructure behind reliable product lookup.";
+const deviceGuide = staticPosts.find(({ slug }) => slug === "medical-device-barcode-lookup")!;
+const deviceGuideUrl = `/blog/${deviceGuide.slug}/`;
+const deviceGuideDate = deviceGuide.published.slice(0, 10);
 const collectionSchema = {
   "@context": "https://schema.org",
   "@type": "CollectionPage",
@@ -10,6 +14,7 @@ const collectionSchema = {
   description,
   url: "https://barcodenest.com/blog/",
   hasPart: [
+    {"@type":"Article","headline":deviceGuide.title,"url":`https://barcodenest.com${deviceGuideUrl}`,"datePublished":deviceGuideDate},
     {"@type":"Article","headline":"How to scan a barcode from an image or phone camera","url":"https://barcodenest.com/blog/scan-barcode-from-image/","datePublished":"2026-11-24"},
     {"@type":"Article","headline":"How to create barcode images in SVG or PNG","url":"https://barcodenest.com/blog/create-barcode-svg-png/","datePublished":"2026-11-24"},
     {"@type":"Article","headline":"How to print barcode labels from a CSV spreadsheet","url":"https://barcodenest.com/blog/print-barcode-labels-from-csv/","datePublished":"2026-11-24"},
@@ -67,6 +72,14 @@ const collectionSchema = {
       </div>
       <p class="lede">Clear, practical writing about barcode standards, product identity and the data infrastructure that connects physical products to software.</p>
     </div>
+  </section>
+
+  <section class="container blog-archive" aria-labelledby="device-guide">
+    <div class="blog-archive-head"><h2 id="device-guide">Medical-device barcode lookup</h2></div>
+    <a class="blog-archive-row" href={deviceGuideUrl}>
+      <div class="article-card-meta"><span>Integration guide</span><time datetime={deviceGuideDate}>{new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(deviceGuide.published))}</time></div>
+      <h3>{deviceGuide.title}</h3><span class="archive-arrow" aria-hidden="true">→</span>
+    </a>
   </section>
 
 <section class="container blog-archive" aria-labelledby="tool-guides"><div class="blog-archive-head"><div><div class="eyebrow">Scanner, generator and labels</div><h2 id="tool-guides">Put your barcodes to work</h2></div></div>{[

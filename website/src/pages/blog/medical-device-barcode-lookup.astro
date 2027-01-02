@@ -1,0 +1,41 @@
+---
+import BlogPostLayout from "../../layouts/BlogPostLayout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import { staticPosts } from "../../content/blog-posts.mjs";
+
+const post = staticPosts.find(({ slug }) => slug === "medical-device-barcode-lookup")!;
+const gtin = "08717648200274";
+const request = `curl "https://api.barcodenest.com/v1/products/${gtin}" \\\n+  -H "X-API-Key: YOUR_API_KEY"`;
+---
+<BlogPostLayout
+  title="Medical Device Barcode Lookup by UDI-DI or GTIN | BarcodeNest"
+  heading={post.title}
+  description="Extract the GS1 device identifier from a medical-device barcode, run an exact GTIN lookup, and keep the AccessGUDID link and NLM attribution with the result."
+  author="BarcodeNest Editorial Team"
+  published={post.published.slice(0, 10)}
+  readingTime="3 min read"
+>
+  <div class="article-shell container">
+    <aside class="article-toc" aria-label="On this page">
+      <strong>On this page</strong>
+      <a href="#extract">Extract the device identifier</a>
+      <a href="#request">Run an exact lookup</a>
+      <a href="#source">Keep the registry attribution</a>
+      <a href="#miss">Handle a missing record</a>
+    </aside>
+    <div class="article-body">
+      <p>When a medical device uses a GS1 barcode, you can look up the device identifier by sending its GTIN to a barcode API. BarcodeNest checks its catalog and can query AccessGUDID for an exact device identifier when earlier sources miss.</p>
+      <h2 id="extract">Extract the GS1 device identifier</h2>
+      <p>A unique device identifier (UDI) contains a device identifier (DI) and may include production details such as a lot, serial number, or expiry date. On a GS1 label, application identifier <code>(01)</code> marks the 14-digit GTIN. If your scanner returns the full symbol, use a GS1 parser to extract the value of <code>(01)</code>. Send those 14 digits as a string, including any leading zero. See the <a href="https://www.fda.gov/medical-devices/unique-device-identification-system-udi-system/udi-basics">FDA’s UDI basics</a>.</p>
+      <h2 id="request">Run an exact GTIN lookup</h2>
+      <p>Replace <code>YOUR_API_KEY</code> with a key from your BarcodeNest account and run the request from your terminal or backend. This example uses the GS1 device identifier <code>{gtin}</code>, which is listed for the XIENCE ALPINE model <code>1145350-28</code>. <a href={`https://accessgudid.nlm.nih.gov/devices/${gtin}`}>AccessGUDID device record</a>.</p>
+      <CodeBlock label="Medical-device GTIN request" language="bash" code={request} />
+      <h2 id="source">Keep the registry link and attribution</h2>
+      <p>On a match, read the product identity fields and check <code>source</code>. If the source is <code>ACCESS_GUDID</code>, keep the registry link and the exact <code>source.attribution</code> text with the result wherever you display it. Labeler, model, and identifier type can be available. Review the <a href="https://accessgudid.nlm.nih.gov/terms">AccessGUDID terms</a> before reusing data.</p>
+      <p>This product uses publicly available data from the National Library of Medicine (NLM), National Institutes of Health, Department of Health and Human Services; NLM is not responsible for the product and does not endorse or recommend this or any other product.</p>
+      <h2 id="miss">Handle a missing record</h2>
+      <p>On <code>404 product_not_found</code>, check the digits and which package you scanned. Different packaging levels can have different identifiers. If the identifier is correct, offer manual entry and keep the scanned value so the user can review it later.</p>
+      <p>For authentication and response details, see the <a href="/docs/barcode-lookup/">barcode lookup endpoint documentation</a> and <a href="/data/#medical-device-identification">medical-device data sources</a>.</p>
+    </div>
+  </div>
+</BlogPostLayout>

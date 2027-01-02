@@ -7,6 +7,7 @@ const pages = [
   ["barcode-converter/", "0.8", "monthly"],
   ...["retail","warehouses","ecommerce","assets","developers"].map(key=>[`solutions/${key}/`, "0.7", "monthly"]),
   ["docs/vault/", "0.8", "monthly"],
+  ["blog/medical-device-barcode-lookup/", "0.8", "monthly"],
   ["blog/scan-barcode-from-image/", "0.8", "monthly"],
   ["blog/create-barcode-svg-png/", "0.8", "monthly"],
   ["blog/print-barcode-labels-from-csv/", "0.8", "monthly"],
@@ -67,7 +68,9 @@ export function GET() {
   for (const path of ["", "pricing/", "docs/rate-limits/", "blog/", "barcode-api-for-inventory/", "docs/errors/"]) dates.set(path, "2026-11-04");
   dates.set("barcode-validator/", "2026-11-12");
   dates.set("", "2026-11-12");
-  dates.set("blog/", "2026-11-24");
+  dates.set("blog/", staticPosts.reduce((latest, post) => post.published > latest ? post.published : latest, "").slice(0, 10));
+  dates.set("data/", "2027-01-02");
+  dates.set("docs/barcode-lookup/", "2027-01-02");
   for (const path of ["barcode-scanner/", "barcode-generator/", "barcode-validator/", "pricing/", "docs/barcode-tools/", ""]) dates.set(path, "2026-11-23");
   for (const path of ["", "pricing/", "privacy/", "docs/vault/"]) dates.set(path, "2026-11-24");
   const urls = pages.map(([page, priority, changefreq]) => {
